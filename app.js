@@ -32,13 +32,13 @@
   let lsT = null;
   function lsWrite() { clearTimeout(lsT); lsT = null; try { localStorage.setItem(LS_KEY, JSON.stringify(pages)); } catch (e) {} }
   function lsWriteSoon() { if (!lsT) lsT = setTimeout(lsWrite, 350); }
-  window.addEventListener("pagehide", lsWrite);
+  window.addEventListener("pagehide", () => { if (lsT) lsWrite(); });
   document.addEventListener("visibilitychange", () => { if (document.hidden && lsT) lsWrite(); });
 
   function setStatus(msg, warn) { statusEl.textContent = msg; statusEl.classList.toggle("warn", !!warn); }
 
   // Orden: todas las páginas escritas + hoy
-  const hasText = k => !!(pages[k] && ((pages[k].text || "").trim() || (pages[k].title || "").trim() || pages[k].mood));
+  const hasText = k => !!(pages[k] && ((pages[k].text || "").trim() || (pages[k].title || "").trim() || pages[k].mood || (pages[k].photos && pages[k].photos.length)));
   function keyOf(d) { return d.getFullYear() + "-" + pad(d.getMonth()+1) + "-" + pad(d.getDate()); }
   function streakCount() {
     const d = new Date(); d.setHours(12, 0, 0, 0);
@@ -80,6 +80,7 @@
     renderStreak();
     $("btn-prev").disabled = i <= 0;
     $("btn-next").disabled = i >= ks.length - 1;
+    renderPhotos(); renderMemory();
   }
 
   function go(dir) {
@@ -112,7 +113,7 @@
   // ---- guardado ----
   function onEdit(k) {
     const prev = pages[k] || {};
-    pages[k] = { text: text.dataset.key === k ? text.value : (prev.text || ""),
+    pages[k] = { ...prev, text: text.dataset.key === k ? text.value : (prev.text || ""),
                  title: titleEl.dataset.key === k ? titleEl.value : (prev.title || ""),
                  mood: prev.mood || "",
                  updatedAt: Date.now() };
@@ -129,8 +130,9 @@
   function paintMirror() {
     const v = text.value, c = text.selectionEnd || 0;
     const b = v.slice(0, c), a = v.slice(c);
-    const bul = s => s.replace(/(^|\n)•/g, '$1<span class="bul">•</span>');
-    let ah = escHtml(a).replace(/\n•/g, '\n<span class="bul">•</span>');
+    const lnk = s => s.replace(/(https?:\/\/|www\.)[^\s<]+/gi, m => '<span class="lnk">' + m + '</span>');
+    const bul = s => lnk(s).replace(/(^|\n)•/g, '$1<span class="bul">•</span>');
+    let ah = lnk(escHtml(a)).replace(/\n•/g, '\n<span class="bul">•</span>');
     if ((b === "" || b.endsWith("\n")) && ah.startsWith("•")) ah = '<span class="bul">•</span>' + ah.slice(1);
     mirror.innerHTML = bul(escHtml(b)) + '<span class="cm"></span>' + ah + "\n\u200b";
     mirror.scrollTop = text.scrollTop;
@@ -157,6 +159,20 @@
   }
   text.addEventListener("input", e => { bullets(e); paintMirror(); onEdit(text.dataset.key); });
   text.addEventListener("scroll", () => { mirror.scrollTop = text.scrollTop; });
+  // ---- links: si el cursor cae sobre un link, aparece "Abrir link" ----
+  const linkChip = $("link-chip"); let linkT = null;
+  function checkLink() {
+    if (document.activeElement !== text || text.selectionStart !== text.selectionEnd) { linkChip.hidden = true; return; }
+    const c = text.selectionStart, re = /(https?:\/\/|www\.)[^\s]+/gi; let m, hit = null;
+    while ((m = re.exec(text.value))) { if (c >= m.index && c <= m.index + m[0].length) { hit = m[0].replace(/[.,;:!?)\]]+$/, ""); break; } }
+    if (!hit) { linkChip.hidden = true; return; }
+    const url = /^www\./i.test(hit) ? "https://" + hit : hit;
+    let host = url; try { host = new URL(url).hostname.replace(/^www\./, ""); } catch (e) { linkChip.hidden = true; return; }
+    linkChip.href = url; $("link-host").textContent = host; linkChip.hidden = false;
+    clearTimeout(linkT); linkT = setTimeout(() => { linkChip.hidden = true; }, 7000);
+  }
+  document.addEventListener("selectionchange", checkLink);
+  text.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== text) linkChip.hidden = true; }, 300));
   window.addEventListener("resize", paintMirror);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(paintMirror);
   titleEl.addEventListener("input", () => { titleEl.value = titleEl.value.replace(/\n/g, " "); fitTitle(); onEdit(titleEl.dataset.key); });
@@ -288,6 +304,7 @@
     }
     const now = new Date();
     $("cal-next").disabled = calY > now.getFullYear() || (calY === now.getFullYear() && calM >= now.getMonth());
+    renderMonthSum();
   }
   $("cal-prev").onclick = () => { calM--; if (calM < 0) { calM = 11; calY--; } renderCal(); };
   $("cal-next").onclick = () => { calM++; if (calM > 11) { calM = 0; calY++; } renderCal(); };
@@ -346,7 +363,7 @@
     const b = e.target.closest("button"); if (!b) return;
     const k = current, prev = pages[k] || {};
     const m = prev.mood === b.dataset.m ? "" : b.dataset.m;
-    pages[k] = { text: text.dataset.key === k ? text.value : (prev.text || ""), title: titleEl.dataset.key === k ? titleEl.value : (prev.title || ""), mood: m, updatedAt: Date.now() };
+    pages[k] = { ...prev, text: text.dataset.key === k ? text.value : (prev.text || ""), title: titleEl.dataset.key === k ? titleEl.value : (prev.title || ""), mood: m, updatedAt: Date.now() };
     lsWrite(); pop.hidden = true; render(); clearTimeout(saveTimer); saveTimer = null; queueSave(k);
   };
   document.addEventListener("click", e => { if (!pop.hidden && !pop.contains(e.target) && e.target.id !== "mood-btn") pop.hidden = true; });
@@ -633,7 +650,7 @@
   applyKbMode();
 
   // ---- menú Más ----
-  function showMore(part) { ["main", "lock", "remind", "install", "about"].forEach(p => { $("more-" + p).hidden = p !== part; }); }
+  function showMore(part) { ["main", "lock", "remind", "install", "about", "cover"].forEach(p => { $("more-" + p).hidden = p !== part; }); }
   function renderMore() {
     $("m-sound-state").textContent = soundOn ? "Prendido" : "Apagado";
     $("m-kb-state").textContent = kbOn ? "Prendido" : "Apagado";
@@ -685,7 +702,8 @@
   // ---- copia de seguridad ----
   $("m-backup").onclick = async () => {
     flushSave();
-    const data = { app: "micuaderno", version: 1, exportedAt: new Date().toISOString(), pages: Object.fromEntries(Object.keys(pages).filter(isDay).map(k => [k, pages[k]])) };
+    const data = { app: "micuaderno", version: 2, exportedAt: new Date().toISOString(), pages: Object.fromEntries(Object.keys(pages).filter(isDay).map(k => [k, pages[k]])), photos: {} };
+    for (const k of Object.keys(data.pages)) for (const p of (data.pages[k].photos || [])) { const u = await phUrl(p.id); if (u) data.photos[p.id] = u; }
     const n = Object.keys(data.pages).filter(hasText).length;
     if (!n) { $("m-note").textContent = "Todavía no hay páginas para guardar."; return; }
     const res = await shareOrSave(new Blob([JSON.stringify(data, null, 1)], { type: "application/json" }), "micuaderno-copia-" + todayKey() + ".json", "application/json");
@@ -703,6 +721,8 @@
         const v = data.pages[k]; if (!v || typeof v.text !== "string") return;
         const mine = pages[k];
         const clean = { text: v.text, title: typeof v.title === "string" ? v.title : "", mood: typeof v.mood === "string" ? v.mood : "", updatedAt: +v.updatedAt || 0 };
+        const phs = Array.isArray(v.photos) ? v.photos.filter(p => p && typeof p.id === "string" && data.photos && typeof data.photos[p.id] === "string" && data.photos[p.id].startsWith("data:image/")).slice(0, MAX_PHOTOS) : [];
+        if (phs.length) { clean.photos = phs.map(p => ({ id: p.id, r: +p.r || 0 })); phs.forEach(p => { phCache.set(p.id, data.photos[p.id]); phPut(p.id, data.photos[p.id]).catch(() => {}); }); }
         if (!mine || !hasText(k)) { pages[k] = clean; added++; }
         else if ((clean.updatedAt || 0) > (mine.updatedAt || 0)) { pages[k] = clean; added++; }
       });
@@ -732,6 +752,7 @@
     const ks = Object.keys(pages).filter(k => isDay(k) && hasText(k)).sort();
     if (!ks.length) { note.textContent = "Todavía no hay páginas escritas para descargar."; return; }
     note.textContent = "Armando el PDF…";
+    for (const k of ks) for (const p of (pages[k].photos || [])) await phUrl(p.id);
     try {
       if (!window.jspdf) await loadScript("vendor/jspdf.umd.min.js");
       const { jsPDF } = window.jspdf;
@@ -754,6 +775,16 @@
         doc.setFont("helvetica", "normal"); doc.setFontSize(12); doc.setTextColor(20);
         const lines = doc.splitTextToSize(latin1(pg.text || ""), maxW);
         lines.forEach(line => { if (y > 280) { doc.addPage(); y = 24; } doc.text(line, M, y); y += 6.2; });
+        let x = M; const ph = 45;
+        for (const p of (pg.photos || [])) {
+          const u = phCache.get(p.id); if (!u) continue;
+          let w = ph; try { const pr = doc.getImageProperties(u); w = Math.min(maxW, ph * pr.width / pr.height); } catch (e) {}
+          if (x + w > W - M) { x = M; y += ph + 6; }
+          if (y + ph > 285) { doc.addPage(); y = 24; x = M; }
+          try { doc.addImage(u, "JPEG", x, y + 2, w, ph); } catch (e) {}
+          x += w + 6;
+        }
+        if ((pg.photos || []).length) y += ph + 8;
       });
       const blob = doc.output("blob");
       const res = await shareOrSave(blob, "micuaderno-" + todayKey() + ".pdf", "application/pdf");
@@ -839,6 +870,229 @@
   });
   if (settings.pinHash) showLock("unlock");
 
+  // ---- fotos pegadas en la hoja (se guardan en IndexedDB de este celular) ----
+  const MAX_PHOTOS = 4;
+  let idbP = null;
+  function idb() {
+    if (!idbP) idbP = new Promise((res, rej) => {
+      const r = indexedDB.open("micuaderno-fotos", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("fotos");
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+    return idbP;
+  }
+  async function phOp(mode, fn) { const d = await idb(); return new Promise((res, rej) => { const tx = d.transaction("fotos", mode); const st = tx.objectStore("fotos"); const r = fn(st); tx.oncomplete = () => res(r && r.result); tx.onerror = () => rej(tx.error); }); }
+  const phPut = (id, v) => phOp("readwrite", st => st.put(v, id));
+  const phGet = id => phOp("readonly", st => st.get(id));
+  const phDel = id => phOp("readwrite", st => st.delete(id));
+  const phCache = new Map();
+  async function phUrl(id) { if (phCache.has(id)) return phCache.get(id); const v = await phGet(id).catch(() => null); if (v) phCache.set(id, v); return v; }
+  function compress(file) {
+    return new Promise((res, rej) => {
+      const url = URL.createObjectURL(file), img = new Image();
+      img.onload = () => {
+        const max = 1100, sc = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+        const c = document.createElement("canvas"); c.width = Math.round(img.naturalWidth * sc); c.height = Math.round(img.naturalHeight * sc);
+        const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url); res(c.toDataURL("image/jpeg", 0.74));
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); rej(new Error("img")); };
+      img.src = url;
+    });
+  }
+  function touchPage(k, patch) {
+    const prev = pages[k] || {};
+    pages[k] = Object.assign({}, prev, {
+      text: text.dataset.key === k ? text.value : (prev.text || ""),
+      title: titleEl.dataset.key === k ? titleEl.value : (prev.title || ""),
+      mood: prev.mood || "", updatedAt: Date.now() }, patch);
+    lsWrite(); clearTimeout(saveTimer); saveTimer = null; queueSave(k);
+  }
+  let photosFor = null;
+  async function renderPhotos() {
+    const k = current, list = (pages[k] && pages[k].photos) || [], box = $("photos");
+    photosFor = k;
+    if (!list.length) { box.hidden = true; box.textContent = ""; return; }
+    const urls = await Promise.all(list.map(p => phUrl(p.id)));
+    if (photosFor !== k) return;
+    box.textContent = "";
+    list.forEach((p, i) => {
+      if (!urls[i]) return;
+      const b = document.createElement("button"); b.type = "button"; b.className = "ph"; b.style.setProperty("--r", (p.r || 0) + "deg");
+      b.setAttribute("aria-label", "Ver foto " + (i + 1));
+      const im = document.createElement("img"); im.src = urls[i]; im.alt = "";
+      const t = document.createElement("i"); t.className = "tape";
+      b.append(im, t); b.onclick = () => openViewer(k, p.id, urls[i]);
+      box.appendChild(b);
+    });
+    box.hidden = !box.children.length;
+  }
+  $("photo-btn").onclick = () => {
+    const n = ((pages[current] && pages[current].photos) || []).length;
+    if (n >= MAX_PHOTOS) { setStatus("Esta hoja ya tiene " + MAX_PHOTOS + " fotos", true); return; }
+    $("photo-file").click();
+  };
+  $("photo-file").addEventListener("change", async e => {
+    const f = e.target.files && e.target.files[0]; e.target.value = "";
+    if (!f) return;
+    const k = current;
+    try {
+      setStatus("Pegando la foto…");
+      const data = await compress(f);
+      const id = k + "_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      await phPut(id, data); phCache.set(id, data);
+      const list = ((pages[k] && pages[k].photos) || []).concat({ id, r: Math.round((Math.random() * 6 - 3) * 10) / 10 });
+      touchPage(k, { photos: list });
+      if (current === k) { render(); }
+      setStatus("Foto pegada en la hoja");
+    } catch (err) { setStatus("No pude pegar esa foto", true); }
+  });
+  let viewing = null;
+  function openViewer(k, id, url) { viewing = { k, id }; $("viewer-img").src = url; $("viewer").hidden = false; $("viewer-del").textContent = "Despegar de la hoja"; }
+  $("viewer-close").onclick = () => { $("viewer").hidden = true; viewing = null; };
+  $("viewer").addEventListener("click", e => { if (e.target.id === "viewer") $("viewer-close").onclick(); });
+  $("viewer-del").onclick = async () => {
+    const b = $("viewer-del");
+    if (b.textContent !== "Sí, despegarla") { b.textContent = "Sí, despegarla"; return; }
+    if (!viewing) return;
+    const { k, id } = viewing;
+    touchPage(k, { photos: ((pages[k] && pages[k].photos) || []).filter(p => p.id !== id) });
+    phDel(id).catch(() => {}); phCache.delete(id);
+    $("viewer").hidden = true; viewing = null; render();
+  };
+
+  // ---- un día como hoy: hace un año / un mes / una semana ----
+  function memoryFor(k) {
+    if (k !== todayKey()) return null;
+    const d = fromKey(k), cands = [];
+    const y = new Date(d); y.setFullYear(d.getFullYear() - 1); if (y.getDate() === d.getDate()) cands.push([keyOf(y), "Hace un año"]);
+    const m6 = new Date(d); m6.setMonth(d.getMonth() - 6); if (m6.getDate() === d.getDate()) cands.push([keyOf(m6), "Hace seis meses"]);
+    const m1 = new Date(d); m1.setMonth(d.getMonth() - 1); if (m1.getDate() === d.getDate()) cands.push([keyOf(m1), "Hace un mes"]);
+    const w = new Date(d); w.setDate(d.getDate() - 7); cands.push([keyOf(w), "Hace una semana"]);
+    return cands.find(([kk]) => hasText(kk)) || null;
+  }
+  const firstLine = k => { const p = pages[k] || {}; return ((p.title || "").trim() || (p.text || "").replace(/^•\s*/, "").trim().split("\n")[0] || (p.mood ? "Ánimo: " + moodName(p.mood) : "")).slice(0, 80); };
+  function renderMemory() {
+    const m = memoryFor(current), el = $("memory");
+    let dismissed = ""; try { dismissed = localStorage.getItem("micuaderno.memoryClosed") || ""; } catch (e) {}
+    if (!m || dismissed === current) { el.hidden = true; return; }
+    el.textContent = ""; const b = document.createElement("b"); b.textContent = "↺ " + m[1] + ": ";
+    el.append(b, document.createTextNode(firstLine(m[0])));
+    el.dataset.k = m[0]; el.dataset.lbl = m[1]; el.hidden = false;
+  }
+  $("memory").onclick = () => {
+    const k = $("memory").dataset.k; if (!k) return;
+    const p = pages[k] || {};
+    $("memo-kicker").textContent = "Un día como hoy · " + $("memory").dataset.lbl.toLowerCase();
+    $("memo-date").textContent = label(k) + (fromKey(k).getFullYear() !== new Date().getFullYear() ? "" : "") + (p.mood ? " " + p.mood : "");
+    $("memo-title").textContent = p.title || "";
+    $("memo-text").innerHTML = escHtml(p.text || "").replace(/(^|\n)•/g, '$1<span class="bul">•</span>');
+    const ph = $("memo-photos"); ph.textContent = "";
+    ((p.photos) || []).forEach(async x => { const u = await phUrl(x.id); if (u) { const im = document.createElement("img"); im.src = u; im.alt = ""; ph.appendChild(im); } });
+    $("memo").dataset.k = k; $("memo").hidden = false;
+  };
+  $("memo-close").onclick = () => { $("memo").hidden = true; try { localStorage.setItem("micuaderno.memoryClosed", current); } catch (e) {} renderMemory(); };
+  $("memo").addEventListener("click", e => { if (e.target.id === "memo") $("memo").hidden = true; });
+  $("memo-go").onclick = () => { const k = $("memo").dataset.k; $("memo").hidden = true; if (k) jump(k); };
+
+  // ---- resumen del mes ----
+  const STOP = new Set(("que para como pero porque cuando donde esta este esto estos estas esa ese eso esos esas aquel muy mas más todo toda todos todas nada algo hay había habia ser estar fue fueron sido tengo tenía tenia tiene tienen tener hace hacer hice hizo voy vamos van iba ir hoy ayer mañana manana día dia días dias después despues antes ahora entonces también tambien tanto poco mucho mucha muchos muchas otra otro otros otras cada solo sólo bien mal yo vos me mi mis te tu tus se le les lo los la las el un una unos unas del al con sin por sobre entre hasta desde según segun y o ni a de en no si sí es son era eran estoy estaba estaban estuve quiero quería queria puedo podía podia creo siento sentí senti medio casi igual aunque mientras siempre nunca ya aún aun así asi bueno buena buenos buenas cosa cosas vez veces nos nuestro nuestra ellos ellas él ella usted ustedes mío mio tuyo suyo dijo digo decir sea eso esto aca acá ahi ahí alla allá tipo onda re").split(" "));
+  function renderMonthSum() {
+    const box = $("month-sum"), y = calY, m = calM;
+    const days = new Date(y, m + 1, 0).getDate(), tk = todayKey();
+    const ks = []; for (let d = 1; d <= days; d++) { const k = y + "-" + pad(m + 1) + "-" + pad(d); if (k <= tk) ks.push(k); }
+    const written = ks.filter(hasText);
+    box.textContent = "";
+    if (!written.length) return;
+    let words = 0, best = 0, run = 0; const freq = new Map(), moods = new Map();
+    ks.forEach(k => { if (hasText(k)) { run++; best = Math.max(best, run); } else run = 0; });
+    written.forEach(k => {
+      const p = pages[k];
+      const toks = norm(((p.title || "") + " " + (p.text || ""))).match(/[a-zñ]{4,}/g) || [];
+      words += ((p.text || "").match(/[\wáéíóúñü]+/gi) || []).length;
+      new Set(toks).forEach(t => { if (!STOP.has(t)) freq.set(t, (freq.get(t) || 0) + 1); });
+      if (p.mood) moods.set(p.mood, (moods.get(p.mood) || 0) + 1);
+    });
+    const head = document.createElement("div"); head.className = "ms-head"; head.textContent = "Tu " + meses[m] + " en números";
+    const stats = document.createElement("div"); stats.className = "ms-stats";
+    [[written.length + "/" + ks.length, "días escritos"], [best, best === 1 ? "día seguido" : "días seguidos"], [words.toLocaleString("es-AR"), "palabras"]].forEach(([v, l]) => {
+      const s = document.createElement("div"); s.className = "ms-stat"; const b = document.createElement("b"); b.textContent = v; const sp = document.createElement("span"); sp.textContent = l; s.append(b, sp); stats.appendChild(s);
+    });
+    box.append(head, stats);
+    if (moods.size) {
+      const r = document.createElement("div"); r.className = "ms-row";
+      const l = document.createElement("span"); l.className = "lbl"; l.textContent = "Ánimo:";
+      const mm = document.createElement("span"); mm.className = "ms-moods";
+      [...moods].sort((a, b) => b[1] - a[1]).forEach(([e, n]) => { const s = document.createElement("span"); s.textContent = e + " ×" + n; s.title = moodName(e); mm.appendChild(s); });
+      const top = [...moods].sort((a, b) => b[1] - a[1])[0];
+      const t = document.createElement("div"); t.style.marginTop = "4px"; t.textContent = "Lo que más sentiste: " + moodName(top[0]).toLowerCase() + ".";
+      r.append(l, mm, t); box.appendChild(r);
+    }
+    const top = [...freq].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 8);
+    if (top.length) {
+      const r = document.createElement("div"); r.className = "ms-row";
+      const l = document.createElement("span"); l.className = "lbl"; l.textContent = "De lo que más escribiste:";
+      const w = document.createElement("div"); w.className = "ms-words";
+      top.forEach(([t]) => { const s = document.createElement("span"); s.textContent = t; w.appendChild(s); });
+      r.append(l, w); box.appendChild(r);
+    }
+  }
+
+  // ---- tapa del cuaderno ----
+  const COVERS = [["cuero", "Cuero", "#6b4428"], ["azul", "Azul", "#24364f"], ["verde", "Verde", "#2f4a3a"], ["bordo", "Bordó", "#5c2230"], ["negro", "Negro", "#1f1d1c"], ["kraft", "Kraft", "#b08a5a"], ["celeste", "Celeste", "#7fa3b8"], ["rosa", "Rosa", "#c98f8f"]];
+  const COVER_KEY = "micuaderno.cover";
+  let cover = { c: "cuero", name: "", show: true };
+  try { cover = Object.assign(cover, JSON.parse(localStorage.getItem(COVER_KEY) || "{}")); } catch (e) {}
+  const saveCover = () => { try { localStorage.setItem(COVER_KEY, JSON.stringify(cover)); } catch (e) {} };
+  function paintCover() {
+    const c = COVERS.find(x => x[0] === cover.c) || COVERS[0];
+    $("cover-book").style.setProperty("--cv", c[2]);
+    $("cover-name-out").textContent = cover.name ? "de " + cover.name : "";
+    $("cover-year").textContent = String(new Date().getFullYear());
+  }
+  function showCover() { paintCover(); const cv = $("cover"); cv.classList.remove("opening"); cv.hidden = false; }
+  function openCover() {
+    const cv = $("cover"); if (cv.hidden || cv.classList.contains("opening")) return;
+    paperSound(); cv.classList.add("opening");
+    setTimeout(() => { cv.hidden = true; cv.classList.remove("opening"); }, 1200);
+  }
+  $("cover-book").addEventListener("click", openCover);
+  $("cover-book").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openCover(); } });
+  let cvX = null;
+  $("cover").addEventListener("touchstart", e => { cvX = e.touches[0].clientX; }, { passive: true });
+  $("cover").addEventListener("touchend", e => { if (cvX != null && cvX - e.changedTouches[0].clientX > 40) openCover(); cvX = null; });
+  function renderCoverMenu() {
+    const sw = $("cover-swatches"); sw.textContent = "";
+    COVERS.forEach(([id, name, col]) => {
+      const b = document.createElement("button"); b.type = "button"; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(cover.c === id)); b.setAttribute("aria-label", name);
+      b.style.setProperty("--cv", col); const s = document.createElement("span"); s.textContent = name; b.appendChild(s);
+      b.onclick = () => { cover.c = id; saveCover(); renderCoverMenu(); };
+      sw.appendChild(b);
+    });
+    $("cover-name").value = cover.name || "";
+    $("cover-show-state").textContent = cover.show ? "Prendido" : "Apagado";
+  }
+  $("m-cover").onclick = () => { renderCoverMenu(); showMore("cover"); };
+  $("cover-name").addEventListener("input", e => { cover.name = e.target.value.trim().slice(0, 24); saveCover(); });
+  $("cover-show").onclick = () => { cover.show = !cover.show; saveCover(); renderCoverMenu(); };
+  $("cover-preview").onclick = () => { $("more").hidden = true; showCover(); };
+
+  // ---- aviso de copia de seguridad ----
+  function maybeBackupNudge() {
+    const n = Object.keys(pages).filter(k => isDay(k) && hasText(k)).length;
+    if (n < 3) return;
+    let lb = "", snooze = 0; try { lb = localStorage.getItem("micuaderno.lastBackup") || ""; snooze = +localStorage.getItem("micuaderno.nudgeSnooze") || 0; } catch (e) {}
+    if (Date.now() < snooze) return;
+    const days = lb ? Math.round((fromKey(todayKey()) - fromKey(lb)) / 86400000) : null;
+    if (days !== null && days < 7) return;
+    $("toast-msg").textContent = days === null ? "Todavía no guardaste una copia de tu cuaderno. Guardala en Drive o donde quieras." : "Hace " + days + " días que no guardás copia. ¿La guardamos en Drive?";
+    $("toast-act").textContent = "Guardar copia";
+    $("toast").hidden = false;
+  }
+  text.addEventListener("focus", () => { $("toast").hidden = true; });
+  $("toast-act").onclick = () => { $("toast").hidden = true; $("m-backup").click(); };
+  $("toast-x").onclick = () => { $("toast").hidden = true; try { localStorage.setItem("micuaderno.nudgeSnooze", String(Date.now() + 3 * 86400000)); } catch (e) {} };
+
   // ---- arranque ----
   pages = lsRead();
   render();
@@ -858,5 +1112,6 @@
   // ---- bienvenida (solo la primera vez) ----
   let welcomed = false; try { welcomed = localStorage.getItem("micuaderno.welcome") === "1"; } catch (e) {}
   if (!welcomed && !Object.keys(pages).filter(hasText).length) $("welcome").hidden = false;
+  else { if (cover.show) showCover(); setTimeout(maybeBackupNudge, 2500); }
   $("welcome-go").onclick = () => { $("welcome").hidden = true; try { localStorage.setItem("micuaderno.welcome", "1"); } catch (e) {} setTimeout(() => text.focus(), 50); };
 })();
