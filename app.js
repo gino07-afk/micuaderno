@@ -940,12 +940,25 @@
     box.textContent = "";
     list.forEach((p, i) => {
       if (!urls[i]) return;
+      const w = document.createElement("div"); w.className = "ph-wrap";
       const b = document.createElement("button"); b.type = "button"; b.className = "ph"; b.style.setProperty("--r", (p.r || 0) + "deg");
       b.setAttribute("aria-label", "Ver foto " + (i + 1));
       const im = document.createElement("img"); im.src = urls[i]; im.alt = "";
       const t = document.createElement("i"); t.className = "tape";
       b.append(im, t); b.onclick = () => openViewer(k, p.id, urls[i]);
-      box.appendChild(b);
+      // cruz para despegar la foto si te arrepentiste (pide confirmar)
+      const x = document.createElement("button"); x.type = "button"; x.className = "ph-x"; x.textContent = "✕"; x.setAttribute("aria-label", "Quitar foto " + (i + 1));
+      x.onclick = ev => {
+        ev.stopPropagation();
+        if (!w.classList.contains("confirm")) {
+          box.querySelectorAll(".ph-wrap.confirm").forEach(o => { o.classList.remove("confirm"); o.querySelector(".ph-x").textContent = "✕"; });
+          w.classList.add("confirm"); x.textContent = "Quitar";
+          setTimeout(() => { if (w.isConnected) { w.classList.remove("confirm"); x.textContent = "✕"; } }, 4000);
+          return;
+        }
+        removePhoto(k, p.id);
+      };
+      w.append(b, x); box.appendChild(w);
     });
     box.hidden = !box.children.length;
   }
@@ -977,18 +990,21 @@
   $("photo-file").addEventListener("change", onPhotoFile);
   $("photo-cam").addEventListener("change", onPhotoFile);
   let viewing = null;
-  function openViewer(k, id, url) { viewing = { k, id }; $("viewer-img").src = url; $("viewer").hidden = false; $("viewer-del").textContent = "Despegar de la hoja"; }
+  function openViewer(k, id, url) { viewing = { k, id }; $("viewer-img").src = url; $("viewer").hidden = false; $("viewer-del").textContent = "Quitar foto"; }
   $("viewer-close").onclick = () => { $("viewer").hidden = true; viewing = null; };
   $("viewer").addEventListener("click", e => { if (e.target.id === "viewer") $("viewer-close").onclick(); });
   $("viewer-del").onclick = async () => {
     const b = $("viewer-del");
-    if (b.textContent !== "Sí, despegarla") { b.textContent = "Sí, despegarla"; return; }
+    if (b.textContent !== "Sí, quitarla") { b.textContent = "Sí, quitarla"; return; }
     if (!viewing) return;
     const { k, id } = viewing;
+    $("viewer").hidden = true; viewing = null; removePhoto(k, id);
+  };
+  function removePhoto(k, id) {
     touchPage(k, { photos: ((pages[k] && pages[k].photos) || []).filter(p => p.id !== id) });
     phDel(id).catch(() => {}); phCache.delete(id);
-    $("viewer").hidden = true; viewing = null; render();
-  };
+    render(); setStatus("Foto quitada");
+  }
 
   // ---- un día como hoy: hace un año / un mes / una semana ----
   function memoryFor(k) {
