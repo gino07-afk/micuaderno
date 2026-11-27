@@ -129,6 +129,7 @@
   const mirror = $("mirror");
   const escHtml = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   function paintMirror() {
+    prevVal = text.value;
     const v = text.value, c = text.selectionEnd || 0;
     const b = v.slice(0, c), a = v.slice(c);
     const lnk = s => s.replace(/(https?:\/\/|www\.)[^\s<]+/gi, m => '<span class="lnk">' + m + '</span>');
@@ -139,24 +140,36 @@
     fitText();
   }
   function setVal(v, caret) { text.value = v; text.setSelectionRange(caret, caret); }
+  let prevVal = "";
   function bullets(e) {
     let v = text.value, c = text.selectionStart;
     const t = e && e.inputType || "";
-    if (t === "insertLineBreak" || t === "insertParagraph" || (t === "insertText" && e.data == null && v[c - 1] === "\n")) {
+    // ¿Se agregó un solo salto de línea? (se mira el texto, no el tipo de evento, que cambia según el teclado)
+    const addedEnter = c > 0 && v[c - 1] === "\n" && v.length === prevVal.length + 1 && v.slice(0, c - 1) + v.slice(c) === prevVal;
+    if (addedEnter || t === "insertLineBreak" || t === "insertParagraph") {
       const before = v.slice(0, c), after = v.slice(c);
-      if (/(^|\n)• \n$/.test(before)) { setVal(before.slice(0, -1) + after, c - 1); }           // Enter en un ítem vacío: no hace nada
-      else if (/[^\n]\n\n$/.test(before)) { setVal(before + BUL + after, c + 2); }            // segundo Enter: tema nuevo
+      if (/(^|\n)• ?\n$/.test(before)) { setVal(before.slice(0, -1) + after, c - 1); }      // Enter en un ítem vacío: no hace nada
+      else if (/[^\n]\n\n$/.test(before) && !after.startsWith("•")) { setVal(before + BUL + after, c + 2); } // doble Enter: tema nuevo
       v = text.value; c = text.selectionStart;
     }
-    if (t.startsWith("delete")) {
+    const removedOne = v.length === prevVal.length - 1;
+    if (t.startsWith("delete") || removedOne) {
       const before = v.slice(0, c);
-      if (/(^|\n)•$/.test(before)) { setVal(before.slice(0, -1) + v.slice(c), c - 1); v = text.value; c = text.selectionStart; }
+      if (/(^|\n)•$/.test(before) && prevVal.slice(c - 1, c + 1) === "• ") { setVal(before.slice(0, -1) + v.slice(c), c - 1); v = text.value; c = text.selectionStart; }
+    }
+    // Respaldo: toda línea escrita después de un renglón vacío arranca con viñeta (por ejemplo, al pegar texto)
+    const fixed = v.replace(/(\n\n)(?!• |•$|\n)(?=[^\n])/g, "$1" + BUL);
+    if (fixed !== v) {
+      let nc = c, i = 0; const re = /(\n\n)(?!• |•$|\n)(?=[^\n])/g; let m;
+      while ((m = re.exec(v))) { if (m.index + 2 <= c) nc += 2; i++; }
+      setVal(fixed, nc); v = fixed; c = nc;
     }
     if (v.trim() === "" || v.trim() === "•") { if (v !== "") setVal("", 0); }
     else if (!v.startsWith(BUL)) {
       const strip = v.startsWith("•") ? 1 : 0;
       setVal(BUL + v.slice(strip), Math.max(0, c + 2 - strip));
     }
+    prevVal = text.value;
   }
   text.addEventListener("input", e => { bullets(e); paintMirror(); onEdit(text.dataset.key); });
   // La hoja entera (renglones + texto) se desliza junta dentro de .body; el textarea crece con lo escrito.
@@ -939,9 +952,14 @@
   $("photo-btn").onclick = () => {
     const n = ((pages[current] && pages[current].photos) || []).length;
     if (n >= MAX_PHOTOS) { setStatus("Esta hoja ya tiene " + MAX_PHOTOS + " fotos", true); return; }
-    $("photo-file").click();
+    const pp = $("photo-pop"), pb = $("photo-btn");
+    pp.style.top = (pb.offsetTop + pb.offsetHeight + 6) + "px";
+    pp.hidden = !pp.hidden;
   };
-  $("photo-file").addEventListener("change", async e => {
+  $("photo-take").onclick = () => { $("photo-pop").hidden = true; $("photo-cam").click(); };
+  $("photo-pick").onclick = () => { $("photo-pop").hidden = true; $("photo-file").click(); };
+  document.addEventListener("click", e => { const pp = $("photo-pop"); if (!pp.hidden && !pp.contains(e.target) && !e.target.closest("#photo-btn")) pp.hidden = true; });
+  async function onPhotoFile(e) {
     const f = e.target.files && e.target.files[0]; e.target.value = "";
     if (!f) return;
     const k = current;
@@ -955,7 +973,9 @@
       if (current === k) { render(); }
       setStatus("Foto pegada en la hoja");
     } catch (err) { setStatus("No pude pegar esa foto", true); }
-  });
+  }
+  $("photo-file").addEventListener("change", onPhotoFile);
+  $("photo-cam").addEventListener("change", onPhotoFile);
   let viewing = null;
   function openViewer(k, id, url) { viewing = { k, id }; $("viewer-img").src = url; $("viewer").hidden = false; $("viewer-del").textContent = "Despegar de la hoja"; }
   $("viewer-close").onclick = () => { $("viewer").hidden = true; viewing = null; };
