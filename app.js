@@ -399,8 +399,9 @@
   }
 
   // ---- teclado de micuaderno ----
-  const KB_KEY = "micuaderno.keyboard";
-  let kbOn = true; try { kbOn = localStorage.getItem(KB_KEY) !== "off"; } catch (e) {}
+  // Por pedido de Gino, el teclado del celular es el normal; el propio queda como opción en ⋯.
+  const KB_KEY = "micuaderno.keyboard2";
+  let kbOn = false; try { kbOn = localStorage.getItem(KB_KEY) === "on"; } catch (e) {}
   const kb = $("kb"), kbRows = $("kb-rows");
   let kbTarget = null, kbLayer = "abc", kbShift = false, kbCaps = false, kbAccent = false, kbHiddenAt = 0;
   const LAYERS = {
