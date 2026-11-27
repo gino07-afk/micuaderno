@@ -67,7 +67,8 @@
       text.value = (pages[current] && pages[current].text) || "";
       text.dataset.key = current;
     }
-    text.placeholder = "Escribí lo que se te venga a la cabeza…";
+    paintMirror();
+    text.placeholder = "• Escribí lo que se te venga a la cabeza…";
     const mood = (pages[current] && pages[current].mood) || "";
     const mb = $("mood-btn");
     mb.textContent = mood || "ÁNIMO"; mb.classList.toggle("set", !!mood);
@@ -117,7 +118,38 @@
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => queueSave(k), 900);
   }
-  text.addEventListener("input", () => onEdit(text.dataset.key));
+  // ---- viñetas: el texto arranca con "• " y dos Enter seguidos abren un tema nuevo ----
+  const BUL = "• ";
+  const mirror = $("mirror");
+  const escHtml = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  function paintMirror() {
+    mirror.innerHTML = escHtml(text.value).replace(/(^|\n)•/g, '$1<span class="bul">•</span>') + "\n\u200b";
+    mirror.scrollTop = text.scrollTop;
+  }
+  function setVal(v, caret) { text.value = v; text.setSelectionRange(caret, caret); }
+  function bullets(e) {
+    let v = text.value, c = text.selectionStart;
+    const t = e && e.inputType || "";
+    if (t === "insertLineBreak" || t === "insertParagraph" || (t === "insertText" && e.data == null && v[c - 1] === "\n")) {
+      const before = v.slice(0, c), after = v.slice(c);
+      if (/(^|\n)• \n$/.test(before)) { setVal(before.slice(0, -1) + after, c - 1); }           // Enter en un ítem vacío: no hace nada
+      else if (/[^\n]\n\n$/.test(before)) { setVal(before + BUL + after, c + 2); }            // segundo Enter: tema nuevo
+      v = text.value; c = text.selectionStart;
+    }
+    if (t.startsWith("delete")) {
+      const before = v.slice(0, c);
+      if (/(^|\n)•$/.test(before)) { setVal(before.slice(0, -1) + v.slice(c), c - 1); v = text.value; c = text.selectionStart; }
+    }
+    if (v.trim() === "" || v.trim() === "•") { if (v !== "") setVal("", 0); }
+    else if (!v.startsWith(BUL)) {
+      const strip = v.startsWith("•") ? 1 : 0;
+      setVal(BUL + v.slice(strip), Math.max(0, c + 2 - strip));
+    }
+  }
+  text.addEventListener("input", e => { bullets(e); paintMirror(); onEdit(text.dataset.key); });
+  text.addEventListener("scroll", () => { mirror.scrollTop = text.scrollTop; });
+  window.addEventListener("resize", paintMirror);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(paintMirror);
   titleEl.addEventListener("input", () => { titleEl.value = titleEl.value.replace(/\n/g, " "); fitTitle(); onEdit(titleEl.dataset.key); });
   titleEl.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); text.focus(); } });
 
@@ -357,16 +389,124 @@
     } catch (e) {}
   }
 
+  // ---- teclado de micuaderno ----
+  const KB_KEY = "micuaderno.keyboard";
+  let kbOn = true; try { kbOn = localStorage.getItem(KB_KEY) !== "off"; } catch (e) {}
+  const kb = $("kb"), kbRows = $("kb-rows");
+  let kbTarget = null, kbLayer = "abc", kbShift = false, kbAccent = "";
+  const LAYERS = {
+    abc: [["q","w","e","r","t","y","u","i","o","p"], ["a","s","d","f","g","h","j","k","l","ñ"], ["⇧","z","x","c","v","b","n","m","⌫"], ["123",",","´","espacio",".","↵"]],
+    num: [["1","2","3","4","5","6","7","8","9","0"], ["-","/",":",";","(",")","$","@","\"","'"], ["¿","?","¡","!","%","ü","+","⌫"], ["abc",",","´","espacio",".","↵"]]
+  };
+  const ACC = { a: "á", e: "é", i: "í", o: "ó", u: "ú", A: "Á", E: "É", I: "Í", O: "Ó", U: "Ú" };
+  function applyKbMode() {
+    [text, titleEl].forEach(el => { if (kbOn) el.setAttribute("inputmode", "none"); else el.removeAttribute("inputmode"); });
+  }
+  function atSentenceStart() {
+    if (!kbTarget) return false;
+    const before = kbTarget.value.slice(0, kbTarget.selectionStart).replace(/(^|\n)• ?$/, "$1");
+    return before.trim() === "" || /[.!?¡¿\n]\s*$/.test(before);
+  }
+  function buildKb() {
+    kbRows.textContent = "";
+    const up = kbShift && kbLayer === "abc";
+    LAYERS[kbLayer].forEach((row, ri) => {
+      const r = document.createElement("div"); r.className = "kb-row" + (kbLayer === "abc" && ri === 1 ? "" : "");
+      row.forEach(k => {
+        const b = document.createElement("button"); b.type = "button"; b.className = "kb-key"; b.dataset.k = k;
+        if (k === "⇧") { b.classList.add("fn", "wide"); if (kbShift) b.classList.add("on"); b.setAttribute("aria-label", "Mayúscula"); }
+        else if (k === "⌫") { b.classList.add("fn", "wide"); b.setAttribute("aria-label", "Borrar"); }
+        else if (k === "123" || k === "abc") { b.classList.add("fn", "wide"); }
+        else if (k === "↵") { b.classList.add("fn", "wide"); b.setAttribute("aria-label", "Nueva línea"); }
+        else if (k === "espacio") { b.classList.add("space"); }
+        else if (k === "´" && kbAccent) b.classList.add("on");
+        b.textContent = k === "espacio" ? "espacio" : (up && k.length === 1 ? k.toUpperCase() : k);
+        r.appendChild(b);
+      });
+      kbRows.appendChild(r);
+    });
+  }
+  function insert(str) {
+    const el = kbTarget; if (!el) return;
+    if (el === titleEl) str = str.replace(/\n/g, " ");
+    const max = el.maxLength > 0 ? el.maxLength : Infinity;
+    if (el.value.length - (el.selectionEnd - el.selectionStart) + str.length > max) return;
+    el.setRangeText(str, el.selectionStart, el.selectionEnd, "end");
+    el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: str === "\n" ? "insertLineBreak" : "insertText", data: str === "\n" ? null : str }));
+    keepCaretVisible(el);
+  }
+  function backspace() {
+    const el = kbTarget; if (!el) return;
+    let s = el.selectionStart, e = el.selectionEnd;
+    if (s === e) { if (s === 0) return; const prev = el.value.slice(0, s); const ch = Array.from(prev).pop(); s -= ch.length; }
+    el.setRangeText("", s, e, "end");
+    el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
+    keepCaretVisible(el);
+  }
+  function keepCaretVisible(el) {
+    if (el !== text) return;
+    if (el.selectionEnd >= el.value.length - 1) el.scrollTop = el.scrollHeight;
+  }
+  function kbPress(k) {
+    if (k === "⇧") { kbShift = !kbShift; buildKb(); return; }
+    if (k === "123") { kbLayer = "num"; buildKb(); return; }
+    if (k === "abc") { kbLayer = "abc"; buildKb(); return; }
+    if (k === "⌫") { kbAccent = ""; backspace(); autoShift(); return; }
+    if (k === "´") { if (kbAccent) { kbAccent = ""; insert("´"); } else kbAccent = "´"; buildKb(); return; }
+    let ch = k === "espacio" ? " " : k === "↵" ? "\n" : k;
+    if (kbShift && kbLayer === "abc" && ch.length === 1) ch = ch.toUpperCase();
+    if (kbAccent) { ch = ACC[ch] || ("´" + ch); kbAccent = ""; }
+    if (ch === "\n" && kbTarget === titleEl) { text.focus(); return; }
+    insert(ch);
+    if (kbLayer === "num" && (ch === " " || ch === "\n")) kbLayer = "abc";
+    kbShift = false; autoShift(); buildKb();
+  }
+  function autoShift() { const was = kbShift; kbShift = kbLayer === "abc" && atSentenceStart(); if (was !== kbShift) buildKb(); }
+  let repeatT = null, popEl = null;
+  kbRows.addEventListener("pointerdown", e => {
+    const b = e.target.closest(".kb-key"); if (!b) return;
+    e.preventDefault();
+    b.classList.add("down");
+    const k = b.dataset.k;
+    if (k.length === 1 && !"⇧⌫´↵".includes(k)) { popEl = document.createElement("span"); popEl.className = "pop"; popEl.textContent = b.textContent; b.appendChild(popEl); }
+    try { navigator.vibrate && navigator.vibrate(6); } catch (er) {}
+    kbPress(k);
+    if (k === "⌫") { repeatT = setTimeout(function rep() { backspace(); repeatT = setTimeout(rep, 60); }, 420); }
+  });
+  const release = () => { clearTimeout(repeatT); repeatT = null; kbRows.querySelectorAll(".down").forEach(x => x.classList.remove("down")); if (popEl) { popEl.remove(); popEl = null; } };
+  kbRows.addEventListener("pointerup", release); kbRows.addEventListener("pointercancel", release); kbRows.addEventListener("pointerleave", release);
+  kb.addEventListener("mousedown", e => e.preventDefault());
+  $("kb-done").addEventListener("pointerdown", e => { e.preventDefault(); hideKb(); if (kbTarget) kbTarget.blur(); });
+  function showKb(el) {
+    if (!kbOn) return;
+    kbTarget = el; kbLayer = "abc"; kbAccent = ""; kbShift = atSentenceStart(); buildKb();
+    kb.hidden = false; document.body.classList.add("kb-open");
+    setTimeout(() => { fitTitle(); keepCaretVisible(el); }, 30);
+  }
+  function hideKb() { kb.hidden = true; document.body.classList.remove("kb-open"); }
+  [text, titleEl].forEach(el => {
+    el.addEventListener("focus", () => showKb(el));
+    el.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== text && document.activeElement !== titleEl) hideKb(); }, 60));
+    el.addEventListener("click", () => { if (kbOn && kb.hidden) showKb(el); else if (kbOn) { kbTarget = el; autoShift(); } });
+  });
+  // teclado físico (computadora): sigue funcionando normal
+  applyKbMode();
+
   // ---- menú Más ----
   function showMore(part) { ["main", "lock", "remind", "install", "about"].forEach(p => { $("more-" + p).hidden = p !== part; }); }
   function renderMore() {
     $("m-sound-state").textContent = soundOn ? "Prendido" : "Apagado";
+    $("m-kb-state").textContent = kbOn ? "Prendido" : "Apagado";
     $("m-lock-state").textContent = settings.pinHash ? "Prendido" : "Apagado";
     let lb = ""; try { lb = localStorage.getItem("micuaderno.lastBackup") || ""; } catch (e) {}
     $("m-backup-sub").textContent = lb ? "Última copia: " + label(lb) + "." : "Un archivo con todo, para no perder nada si cambiás de celular.";
   }
   $("btn-more").onclick = () => { flushSave(); $("m-note").textContent = ""; renderMore(); showMore("main"); $("more").hidden = false; };
   $("more").addEventListener("click", e => { if (e.target.id === "more") $("more").hidden = true; if (e.target.closest("[data-back]")) showMore("main"); });
+  $("m-kb").onclick = () => { kbOn = !kbOn; try { localStorage.setItem(KB_KEY, kbOn ? "on" : "off"); } catch (e) {} applyKbMode(); hideKb(); renderMore(); };
+  // sin zoom con pellizco (iPhone ignora user-scalable)
+  ["gesturestart", "gesturechange"].forEach(ev => document.addEventListener(ev, e => e.preventDefault(), { passive: false }));
+  document.addEventListener("touchmove", e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
   $("m-sound").onclick = () => { soundOn = !soundOn; try { localStorage.setItem(SOUND_KEY, soundOn ? "on" : "off"); } catch (e) {} renderMore(); if (soundOn) paperSound(); };
   $("m-install").onclick = () => { $("install-now").hidden = !deferredInstall; showMore("install"); };
   $("m-about").onclick = () => showMore("about");
@@ -446,7 +586,7 @@
     saveBlob(blob, filename); return "saved";
   }
   function loadScript(src) { return new Promise((ok, bad) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = bad; document.head.appendChild(s); }); }
-  const latin1 = s => (s || "").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/…/g, "...").replace(/[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF]/g, "");
+  const latin1 = s => (s || "").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/…/g, "...").replace(/•/g, "\xB7").replace(/[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF]/g, "");
   $("m-pdf").onclick = async () => {
     const note = $("m-note");
     const ks = Object.keys(pages).filter(k => isDay(k) && hasText(k)).sort();

@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
 <title>micuaderno</title>
 <meta name="description" content="Tu cuaderno de todos los días: una hoja nueva cada mañana para escribir lo que se te venga a la cabeza. Privado, en tu celular.">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'none'">
@@ -38,6 +38,7 @@ img { max-width: 100%; }
   --pill: #c9c9c6;
   --margin: #e39a9a;
   --ink: #1c1c22;
+  --bullet: #8a5a2b;
   --bleed: 0 0 .7px rgba(28,28,34,.55);
   --ink-soft: #6b7393;
   --motto: "Oswald", "Arial Narrow", sans-serif;
@@ -49,7 +50,8 @@ img { max-width: 100%; }
   --line: 36px;
   color-scheme: light;
 }
-html, body { height: 100%; }
+html, body { height: 100%; touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+input, textarea, select { font-size: max(16px, 1em); }
 [hidden] { display: none !important; }
 body {
   margin: 0;
@@ -142,6 +144,20 @@ textarea {
   -webkit-text-size-adjust: 100%;
 }
 textarea::placeholder { color: rgba(120,120,120,.45); text-shadow: none; }
+/* Viñetas marrones: el texto se dibuja en un "espejo" detrás del textarea, que queda con letra transparente */
+#text { position: relative; z-index: 1; background-color: transparent; color: transparent; -webkit-text-fill-color: transparent; text-shadow: none; filter: none; scrollbar-width: none; overflow-wrap: break-word; }
+#text::-webkit-scrollbar { display: none; }
+#text::placeholder { color: rgba(120,120,120,.45); -webkit-text-fill-color: rgba(120,120,120,.45); }
+#text::selection { -webkit-text-fill-color: transparent; background: rgba(120,90,50,.22); }
+.mirror {
+  position: absolute; inset: 6px var(--side) 0; z-index: 0; overflow: hidden; pointer-events: none;
+  padding: 0 4px calc(var(--line) * 2); box-sizing: border-box;
+  font-family: var(--hand); font-weight: 300; font-size: 23px; line-height: var(--line); color: var(--ink);
+  text-shadow: var(--bleed); filter: url(#ink);
+  white-space: pre-wrap; overflow-wrap: break-word; word-wrap: break-word;
+}
+.mirror .bul { position: relative; color: transparent; text-shadow: none; }
+.mirror .bul::before { content: ""; position: absolute; left: 50%; top: 50%; width: 9px; height: 9px; margin: -5px 0 0 -4.5px; border-radius: 50%; background: var(--bullet); box-shadow: 0 0 1px rgba(90,55,20,.6); }
 .motto {
   text-align: center; padding: 10px var(--side) 16px;
   font: 500 15px/1.3 var(--motto); letter-spacing: .04em; color: #6f6f6f; text-transform: uppercase; text-wrap: balance; min-height: 2.6em; display: flex; align-items: center; justify-content: center;
@@ -261,6 +277,32 @@ textarea[readonly] { cursor: default; }
 .note { font: 500 12px/1.4 var(--sans); color: var(--ink-soft); }
 .back-link { background: none; border: 0; color: var(--ink-soft); font: 700 13px var(--sans); padding: 4px 0; cursor: pointer; justify-self: start; }
 
+/* ---- teclado propio ---- */
+.kb { flex: none; margin: 0 calc(-1 * max(12px, env(safe-area-inset-left, 0px))) calc(-8px - env(safe-area-inset-bottom, 0px));
+  padding: 6px max(5px, env(safe-area-inset-left, 0px)) calc(8px + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(180deg, #3a3028, #2a221c); border-top: 1px solid rgba(243,234,216,.12);
+  user-select: none; -webkit-user-select: none; touch-action: none; }
+.kb-bar { display: flex; align-items: center; justify-content: space-between; padding: 0 6px 6px; }
+.kb-brand { font: 600 18px var(--brand); color: var(--ui-dim); }
+.kb-done { border: 0; background: none; color: var(--ui); font: 700 15px var(--sans); padding: 6px 8px; cursor: pointer; }
+.kb-rows { display: grid; gap: 9px; }
+.kb-row { display: flex; gap: 5px; justify-content: center; }
+.kb-key { flex: 1 1 0; min-width: 0; height: 44px; border: 0; border-radius: 8px; padding: 0;
+  background: var(--paper); color: var(--ink); font: 400 22px var(--hand);
+  box-shadow: 0 2px 0 #b9b2a4, 0 3px 5px rgba(0,0,0,.25); cursor: pointer; position: relative; }
+.kb-key.fn { background: #cfc6b4; font: 700 14px var(--sans); color: #2c241e; }
+.kb-key.wide { flex-grow: 1.5; }
+.kb-key.space { flex-grow: 5; font: 600 13px var(--sans); color: var(--ink-soft); letter-spacing: .06em; }
+.kb-key.on { background: var(--ink); color: var(--paper); }
+.kb-key.down { transform: translateY(2px); box-shadow: 0 0 0 #b9b2a4, 0 1px 2px rgba(0,0,0,.25); background: #efe9dc; }
+.kb-key.fn.down { background: #bdb3a0; }
+.kb-key .pop { position: absolute; left: 50%; bottom: 100%; transform: translate(-50%, -6px); min-width: 44px; height: 52px; border-radius: 10px;
+  background: var(--paper); color: var(--ink); font: 400 30px var(--hand); display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 6px 16px rgba(0,0,0,.35); pointer-events: none; }
+.kb-row.spacer-half::before, .kb-row.spacer-half::after { content: ""; flex: .5 1 0; }
+body.kb-open .foot { display: none; }
+body.kb-open .motto { display: none; }
+
 /* ---- bienvenida ---- */
 .welcome { align-items: center; padding: 16px; }
 .welcome-card { border-radius: 18px; max-width: 460px; display: grid; gap: 14px; }
@@ -300,7 +342,7 @@ textarea[readonly] { cursor: default; }
 @media (prefers-reduced-motion: reduce) {
   .sheet.out-next, .sheet.in-next, .sheet.out-prev, .sheet.in-prev { animation-duration: 1ms; }
 }
-@media (min-width: 520px) { :root { --line: 40px; } textarea { font-size: 26px; } }
+@media (min-width: 520px) { :root { --line: 40px; } textarea, .mirror { font-size: 26px; } }
 </style>
 </head>
 <body>
@@ -330,13 +372,22 @@ textarea[readonly] { cursor: default; }
       </div>
       <div class="mood-pop" id="mood-pop" hidden role="group" aria-label="Elegí cómo estuvo el día"></div>
       <div class="body">
-        <textarea id="text" spellcheck="true" autocapitalize="sentences" placeholder="Escribí lo que se te venga a la cabeza…"></textarea>
+        <div class="mirror" id="mirror" aria-hidden="true"></div>
+        <textarea id="text" spellcheck="true" autocapitalize="sentences" placeholder="• Escribí lo que se te venga a la cabeza…"></textarea>
       </div>
       <div class="motto" id="motto">¡Que tengas un hermoso día!</div>
     </div>
   </div>
 
-  <div class="foot">
+  <div class="kb" id="kb" hidden aria-label="Teclado de micuaderno">
+    <div class="kb-bar">
+      <span class="kb-brand">teclado de micuaderno</span>
+      <button class="kb-done" id="kb-done" type="button">Listo</button>
+    </div>
+    <div class="kb-rows" id="kb-rows"></div>
+  </div>
+
+  <div class="foot" id="foot">
     <button class="btn" id="btn-prev" type="button" aria-label="Página anterior">‹ Anterior</button>
     <div class="foot-mid">
       <div class="streak" id="streak" data-n="0"></div>
@@ -385,6 +436,7 @@ textarea[readonly] { cursor: default; }
         <input type="file" id="restore-file" accept=".json,application/json" hidden>
         <button class="menu-item" id="m-lock" type="button"><div><b>Candado con PIN</b><span id="m-lock-sub">Pedir un código de 4 números al abrir.</span></div><i id="m-lock-state">Apagado</i></button>
         <button class="menu-item" id="m-remind" type="button"><div><b>Recordatorio diario</b><span>Que algo te avise a la mañana.</span></div><i>›</i></button>
+        <button class="menu-item" id="m-kb" type="button"><div><b>Teclado de micuaderno</b><span>Con los colores de la app. Apagalo para usar el teclado normal (con autocorrector y dictado).</span></div><i id="m-kb-state">Prendido</i></button>
         <button class="menu-item" id="m-sound" type="button"><div><b>Sonido al pasar la hoja</b><span>Un leve ruido de papel.</span></div><i id="m-sound-state">Prendido</i></button>
         <button class="menu-item" id="m-install" type="button"><div><b>Instalar en el celular</b><span>Tenerlo con su ícono, como una app.</span></div><i>›</i></button>
         <button class="menu-item" id="m-about" type="button"><div><b>Tu privacidad</b><span>Dónde se guarda lo que escribís.</span></div><i>›</i></button>
