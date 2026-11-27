@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>micuaderno</title>
+<meta name="description" content="Tu cuaderno de todos los días: una hoja nueva cada mañana para escribir lo que se te venga a la cabeza. Privado, en tu celular.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#2c241e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png?v=2" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="micuaderno">
+<link rel="preload" href="fonts/kalam-latin-300-normal.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face { font-family: "Caveat"; font-weight: 600; font-display: swap; src: url("fonts/caveat-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Kalam"; font-weight: 300; font-display: swap; src: url("fonts/kalam-latin-300-normal.woff2") format("woff2"); }
+@font-face { font-family: "Kalam"; font-weight: 400; font-display: swap; src: url("fonts/kalam-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Nunito"; font-weight: 500; font-display: swap; src: url("fonts/nunito-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Nunito"; font-weight: 700; font-display: swap; src: url("fonts/nunito-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Oswald"; font-weight: 500; font-display: swap; src: url("fonts/oswald-latin-500-normal.woff2") format("woff2"); }
+*, *::before, *::after { -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+img { max-width: 100%; }
+
+/* Una hoja de cuaderno sobre un escritorio de madera. Un solo look, a propósito (no cambia con modo oscuro). */
+:root {
+  --desk: #3b3129;
+  --desk-2: #2c241e;
+  --paper: #fdfdfb;
+  --paper-edge: #efefec;
+  --rule: #b9b9b6;
+  --frame: #a8a8a5;
+  --pill: #c9c9c6;
+  --margin: #e39a9a;
+  --ink: #1c1c22;
+  --bleed: 0 0 .7px rgba(28,28,34,.55);
+  --ink-soft: #6b7393;
+  --motto: "Oswald", "Arial Narrow", sans-serif;
+  --ui: #f3ead8;
+  --ui-dim: #b8a992;
+  --hand: "Kalam", "Caveat", "Bradley Hand", cursive;
+  --brand: "Caveat", "Bradley Hand", cursive;
+  --sans: "Nunito", system-ui, sans-serif;
+  --line: 36px;
+  color-scheme: light;
+}
+html, body { height: 100%; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  background: radial-gradient(120% 90% at 50% 0%, var(--desk) 0%, var(--desk-2) 100%);
+  color: var(--ink);
+  font-family: var(--sans);
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+.app {
+  height: 100%;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: calc(10px + env(safe-area-inset-top, 0px));
+  padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  padding-left: max(12px, env(safe-area-inset-left, 0px));
+  padding-right: max(12px, env(safe-area-inset-right, 0px));
+  box-sizing: border-box;
+  max-width: 640px;
+  margin: 0 auto;
+}
+.top {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  color: var(--ui);
+}
+.brand { font-family: var(--brand); font-size: 30px; font-weight: 600; letter-spacing: .5px; }
+.btn {
+  appearance: none; border: 1px solid rgba(243,234,216,.25); background: rgba(243,234,216,.08);
+  color: var(--ui); font: 700 14px var(--sans); padding: 8px 12px; border-radius: 999px; cursor: pointer;
+  min-height: 38px;
+}
+.btn:active { background: rgba(243,234,216,.18); }
+.btn:focus-visible, .nav button:focus-visible { outline: 2px solid var(--ui); outline-offset: 2px; }
+.btn[disabled] { opacity: .35; cursor: default; }
+
+.stage { flex: 1; min-height: 0; perspective: 1600px; position: relative; touch-action: pan-y; }
+/* Hoja según el modelo de Gino: blanca, renglones grises finos con aire a los costados,
+   recuadro punteado para el título, fecha en pastilla gris, frase al pie. */
+.sheet {
+  position: absolute; inset: 0;
+  background-color: var(--paper);
+  background-image:
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .5  0 0 0 0 .5  0 0 0 0 .5  0 0 0 .05 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"),
+    linear-gradient(180deg, rgba(255,255,255,.5), rgba(0,0,0,.025));
+  border-radius: 4px;
+  box-shadow: 0 1px 0 var(--paper-edge), 0 2px 0 #e6e6e3, 0 3px 0 var(--paper-edge), 0 4px 0 #dcdcd8,
+              0 18px 40px rgba(0,0,0,.45);
+  transform-origin: left center;
+  display: flex; flex-direction: column;
+  overflow: hidden;
+  will-change: transform;
+  --side: clamp(18px, 7%, 40px);
+}
+.head {
+  padding: 22px var(--side) 14px;
+  display: flex; align-items: flex-start; gap: 10px;
+}
+.title {
+  flex: 1; min-width: 0; width: auto; height: 46px; min-height: 46px; box-sizing: border-box;
+  border: 2.5px dotted var(--frame); border-radius: 12px; background: transparent;
+  padding: 8px 10px 6px; outline: 0; resize: none; overflow: hidden;
+  font-family: var(--hand); font-weight: 400; font-size: 20px; line-height: 26px; color: var(--ink);
+  text-shadow: var(--bleed); filter: url(#ink);
+}
+.title::placeholder { color: var(--frame); font-size: 22px; }
+.title:focus { border-color: var(--ink-soft); }
+.date {
+  flex: none; height: 46px; min-width: 74px; box-sizing: border-box; padding: 4px 10px 0;
+  border-radius: 12px; background: var(--pill); display: flex; align-items: center; justify-content: center;
+  font-family: var(--hand); font-size: 23px; line-height: 1; color: var(--ink);
+  text-shadow: var(--bleed); filter: url(#ink); white-space: nowrap; font-variant-numeric: tabular-nums;
+  border: 0; cursor: pointer;
+}
+.date:active { background: #bdbdba; }
+.dayname { padding: 0 var(--side); margin-top: -6px; font: 600 11px var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-soft); }
+.body { flex: 1; min-height: 0; position: relative; padding: 6px var(--side) 0; }
+textarea {
+  display: block; width: 100%; height: 100%; box-sizing: border-box; resize: none;
+  border: 0; outline: 0; margin: 0;
+  padding: 0 4px calc(var(--line) * 2);
+  font-family: var(--hand); font-weight: 300; font-size: 23px; line-height: var(--line); color: var(--ink);
+  text-shadow: var(--bleed);
+  filter: url(#ink);
+  background: repeating-linear-gradient(180deg, transparent 0, transparent calc(var(--line) - 1.2px), var(--rule) calc(var(--line) - 1.2px), var(--rule) var(--line));
+  background-position: 0 -2px;
+  background-attachment: local;
+  caret-color: var(--ink);
+  -webkit-text-size-adjust: 100%;
+}
+textarea::placeholder { color: rgba(120,120,120,.45); text-shadow: none; }
+.motto {
+  text-align: center; padding: 10px var(--side) 16px;
+  font: 500 15px/1.3 var(--motto); letter-spacing: .04em; color: #6f6f6f; text-transform: uppercase; text-wrap: balance; min-height: 2.6em; display: flex; align-items: center; justify-content: center;
+}
+textarea[readonly] { cursor: default; }
+.foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  color: var(--ui-dim); font-size: 13px; min-height: 40px;
+}
+.nav { display: flex; gap: 8px; }
+.status { flex: 1; text-align: center; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.status.warn { color: #f0b58a; }
+
+@keyframes outNext { to { transform: rotateY(-100deg); box-shadow: -30px 10px 40px rgba(0,0,0,.3); } }
+@keyframes inNext  { from { transform: translateX(6px) scale(.985); filter: brightness(.9); } to { transform: none; filter: none; } }
+@keyframes outPrev { to { transform: translateX(6px) scale(.985); opacity: .0; } }
+@keyframes inPrev  { from { transform: rotateY(-100deg); } to { transform: none; } }
+.sheet.out-next { animation: outNext .38s cubic-bezier(.4,.1,.6,1) forwards; }
+.sheet.in-next  { animation: inNext .25s ease-out; }
+.sheet.out-prev { animation: outPrev .18s ease-in forwards; }
+.sheet.in-prev  { animation: inPrev .38s cubic-bezier(.3,.2,.4,1); }
+.under { position: absolute; inset: 0; border-radius: 4px; background-color: var(--paper);
+  background-image: repeating-linear-gradient(180deg, transparent 0, transparent calc(var(--line) - 1.2px), var(--rule) calc(var(--line) - 1.2px), var(--rule) var(--line));
+  background-position: 0 104px; background-size: 100% calc(100% - 160px); background-repeat: no-repeat;
+  background-origin: content-box; padding: 0 clamp(18px, 7%, 40px);
+  box-shadow: 0 18px 40px rgba(0,0,0,.45); }
+.sheet::after { content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+  background: linear-gradient(90deg, rgba(0,0,0,0) 30%, rgba(0,0,0,.35)); opacity: var(--shade, 0); }
+
+/* índice */
+.index {
+  position: fixed; inset: 0; z-index: 20; background: rgba(20,16,12,.6);
+  display: flex; align-items: flex-end; justify-content: center;
+}
+.index-card {
+  width: 100%; max-width: 640px; max-height: 75%; overflow: auto; box-sizing: border-box;
+  background: var(--paper); color: var(--ink); border-radius: 16px 16px 0 0;
+  padding: 18px max(18px, env(safe-area-inset-right, 0px)) calc(18px + env(safe-area-inset-bottom, 0px)) max(18px, env(safe-area-inset-left, 0px));
+}
+.index-card h2 { font-family: var(--brand); font-size: 32px; margin: 0 0 8px; font-weight: 600; }
+.index-card ul { list-style: none; margin: 0; padding: 0; }
+.index-card li button {
+  width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--rule);
+  padding: 10px 2px; cursor: pointer; display: grid; gap: 2px; color: var(--ink);
+}
+.index-card li .d { font: 700 14px var(--sans); }
+.index-card li .p { font-family: var(--hand); font-size: 22px; color: var(--ink-soft); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.index-card .empty { font-family: var(--hand); font-size: 22px; color: var(--ink-soft); }
+.cal { margin-bottom: 14px; }
+.cal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.cal-title { font-family: var(--brand); font-size: 28px; font-weight: 600; text-transform: capitalize; }
+.cal-arrow { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--rule); background: none; color: var(--ink); font-size: 22px; cursor: pointer; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.cal-grid .wd { font: 700 11px var(--sans); color: var(--ink-soft); letter-spacing: .08em; padding: 4px 0; }
+.cal-grid button {
+  aspect-ratio: 1; max-width: 100%; border: 0; background: none; border-radius: 50%; cursor: pointer;
+  font-family: var(--brand); font-size: 22px; color: var(--ink); position: relative; font-variant-numeric: tabular-nums;
+}
+.cal-grid button.has::after { content: ""; position: absolute; left: 50%; bottom: 12%; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: var(--ink); }
+.cal-grid button.today { box-shadow: inset 0 0 0 2px var(--ink); }
+.cal-grid button.sel { background: var(--ink); color: var(--paper); }
+.cal-grid button.future { color: rgba(107,115,147,.35); cursor: default; }
+.cal-grid button:focus-visible, .cal-arrow:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.cal-hint { font: 500 12px var(--sans); color: var(--ink-soft); margin-top: 6px; }
+.dot-inline { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--ink); vertical-align: middle; }
+.list-title { font: 700 12px var(--sans); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-soft); margin: 6px 0 2px; }
+.index-card .close { margin-top: 12px; background: var(--ink); color: var(--paper); border: 0; }
+
+/* ---- barra superior con íconos ---- */
+.brand { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.icon-btn { width: 38px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.icon-btn svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.foot-mid { flex: 1; min-width: 0; display: grid; justify-items: center; gap: 1px; }
+.streak { font: 700 13px var(--sans); color: var(--ui); white-space: nowrap; }
+.streak[data-n="0"] { color: var(--ui-dim); font-weight: 500; }
+.status { font-size: 12px; }
+
+/* ---- ánimo del día ---- */
+.dayrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 var(--side); margin-top: -6px; }
+.dayrow .dayname { padding: 0; margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mood-btn { flex: none; border: 1px dashed var(--frame); background: none; border-radius: 999px; height: 28px; min-width: 28px; padding: 0 8px;
+  font: 600 11px var(--sans); color: var(--ink-soft); cursor: pointer; letter-spacing: .04em; }
+.mood-btn.set { border-style: solid; border-color: transparent; font-size: 20px; padding: 0 4px; }
+.mood-pop { position: absolute; z-index: 5; right: var(--side); top: 118px; flex-wrap: wrap; justify-content: center; max-width: calc(100% - 2 * var(--side)); display: flex; gap: 2px; padding: 6px;
+  background: #fff; border-radius: 14px; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+.mood-pop button { width: 40px; height: 40px; border: 0; background: none; font-size: 24px; border-radius: 10px; cursor: pointer; }
+.mood-pop button[aria-pressed="true"] { background: #ececea; }
+.cal-grid button .mo { position: absolute; left: 50%; bottom: -2px; transform: translateX(-50%); font-size: 12px; line-height: 1; }
+.cal-grid button.has.mood::after { display: none; }
+.cal-streak { font: 700 13px var(--sans); color: var(--ink); margin: -4px 0 10px; }
+
+/* ---- paneles (buscar, más) ---- */
+.panel-card h2 { margin-bottom: 12px; }
+.search-input { width: 100%; box-sizing: border-box; height: 46px; border: 2px solid var(--rule); border-radius: 12px; padding: 0 14px;
+  font: 500 17px var(--sans); color: var(--ink); background: #fff; outline: 0; }
+.search-input:focus { border-color: var(--ink-soft); }
+.results { list-style: none; margin: 10px 0 0; padding: 0; }
+.results li button { width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--rule); padding: 10px 2px; cursor: pointer; display: grid; gap: 3px; color: var(--ink); }
+.results .d { font: 700 13px var(--sans); }
+.results .p { font: 400 15px/1.4 var(--sans); color: var(--ink-soft); }
+.results mark { background: #fbe7a1; color: var(--ink); border-radius: 3px; padding: 0 1px; }
+.results .empty { font: 500 14px var(--sans); color: var(--ink-soft); padding: 10px 2px; }
+.menu-list { display: grid; gap: 8px; }
+.menu-item { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; width: 100%; text-align: left;
+  background: #fff; border: 1px solid #e3e3e0; border-radius: 14px; padding: 12px 14px; cursor: pointer; color: var(--ink); }
+.menu-item b { font: 700 15px var(--sans); display: block; }
+.menu-item span { font: 500 13px var(--sans); color: var(--ink-soft); }
+.menu-item i { font-style: normal; font: 700 13px var(--sans); color: var(--ink-soft); white-space: nowrap; }
+.sub { display: grid; gap: 10px; font: 500 14px/1.45 var(--sans); color: var(--ink); }
+.sub p { margin: 0; }
+.sub ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+.sub .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.sub input[type="time"] { height: 42px; font: 600 16px var(--sans); padding: 0 10px; border: 2px solid var(--rule); border-radius: 10px; color: var(--ink); background: #fff; }
+.primary { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border-radius: 999px; border: 0;
+  background: var(--ink); color: var(--paper); font: 700 15px var(--sans); cursor: pointer; text-decoration: none; }
+.secondary { background: none; color: var(--ink); border: 1.5px solid var(--ink); }
+.note { font: 500 12px/1.4 var(--sans); color: var(--ink-soft); }
+.back-link { background: none; border: 0; color: var(--ink-soft); font: 700 13px var(--sans); padding: 4px 0; cursor: pointer; justify-self: start; }
+
+/* ---- bienvenida ---- */
+.welcome { align-items: center; padding: 16px; }
+.welcome-card { border-radius: 18px; max-width: 460px; display: grid; gap: 14px; }
+.welcome-card h2 { margin: 0; }
+.welcome-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; font: 500 15px/1.45 var(--sans); color: var(--ink); }
+.welcome-list b { display: block; font-weight: 700; }
+
+/* ---- candado ---- */
+.lock { position: fixed; inset: 0; z-index: 50; background: radial-gradient(120% 90% at 50% 0%, var(--desk) 0%, var(--desk-2) 100%);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; color: var(--ui);
+  padding: env(safe-area-inset-top, 0px) 16px env(safe-area-inset-bottom, 0px); }
+.lock .brand { font-size: 40px; }
+.lock-msg { font: 600 15px var(--sans); color: var(--ui); min-height: 20px; text-align: center; }
+.dots { display: flex; gap: 14px; }
+.dots span { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--ui); }
+.dots span.on { background: var(--ui); }
+.dots.shake { animation: shake .35s; }
+@keyframes shake { 20%,60% { transform: translateX(-8px); } 40%,80% { transform: translateX(8px); } }
+.keypad { display: grid; grid-template-columns: repeat(3, 72px); gap: 14px; }
+.keypad button { height: 72px; border-radius: 50%; border: 1px solid rgba(243,234,216,.25); background: rgba(243,234,216,.08); color: var(--ui);
+  font: 600 26px var(--sans); cursor: pointer; }
+.keypad button:active { background: rgba(243,234,216,.22); }
+.keypad .ghost { border: 0; background: none; font-size: 14px; font-weight: 700; }
+.forgot { max-width: 340px; font: 500 14px/1.45 var(--sans); color: var(--ui); text-align: center; display: grid; gap: 12px; }
+.forgot p { margin: 0; }
+.forgot .row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.danger { background: #b4483c; color: #fff; }
+.secondary-dark { background: none; border: 1.5px solid var(--ui); color: var(--ui); }
+.lock-cancel { background: none; border: 0; color: var(--ui-dim); font: 700 14px var(--sans); cursor: pointer; }
+
+@media (max-width: 420px) {
+  .brand { font-size: 25px; }
+  .top .nav { gap: 6px; }
+  .top .btn:not(.icon-btn) { padding: 8px 11px; }
+  .top .icon-btn { width: 36px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sheet.out-next, .sheet.in-next, .sheet.out-prev, .sheet.in-prev { animation-duration: 1ms; }
+}
+@media (min-width: 520px) { :root { --line: 40px; } textarea { font-size: 26px; } }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="ink" x="-2%" y="-2%" width="104%" height="104%"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="7" result="t"/><feDisplacementMap in="SourceGraphic" in2="t" scale="1.2"/></filter></svg>
+<div class="app">
+  <div class="top">
+    <div class="brand">micuaderno</div>
+    <div class="nav">
+      <button class="btn icon-btn" id="btn-search" type="button" aria-label="Buscar en lo que escribí"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
+      <button class="btn" id="btn-index" type="button">Calendario</button>
+      <button class="btn" id="btn-today" type="button">Hoy</button>
+      <button class="btn icon-btn" id="btn-more" type="button" aria-label="Más opciones"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button>
+    </div>
+  </div>
+
+  <div class="stage" id="stage">
+    <div class="under" id="under" hidden></div>
+    <div class="sheet" id="sheet">
+      <div class="head">
+        <textarea class="title" id="title" rows="1" maxlength="80" spellcheck="true" autocapitalize="sentences" placeholder="Título del día" aria-label="Título del día"></textarea>
+        <button class="date" id="date" type="button" aria-label="Abrir el calendario">…</button>
+      </div>
+      <div class="dayrow">
+        <div class="dayname" id="num"></div>
+        <button class="mood-btn" id="mood-btn" type="button" aria-label="¿Cómo estuvo el día?">ÁNIMO</button>
+      </div>
+      <div class="mood-pop" id="mood-pop" hidden role="group" aria-label="Elegí cómo estuvo el día"></div>
+      <div class="body">
+        <textarea id="text" spellcheck="true" autocapitalize="sentences" placeholder="Escribí lo que se te venga a la cabeza…"></textarea>
+      </div>
+      <div class="motto" id="motto">¡Que tengas un hermoso día!</div>
+    </div>
+  </div>
+
+  <div class="foot">
+    <button class="btn" id="btn-prev" type="button" aria-label="Página anterior">‹ Anterior</button>
+    <div class="foot-mid">
+      <div class="streak" id="streak" data-n="0"></div>
+      <div class="status" id="status" aria-live="polite">Abriendo el cuaderno…</div>
+    </div>
+    <button class="btn" id="btn-next" type="button" aria-label="Página siguiente">Siguiente ›</button>
+  </div>
+</div>
+
+<div class="index" id="index" hidden>
+  <div class="index-card" role="dialog" aria-label="Todas las páginas">
+    <h2>Mis páginas</h2>
+    <div class="cal">
+      <div class="cal-head">
+        <button class="cal-arrow" id="cal-prev" type="button" aria-label="Mes anterior">‹</button>
+        <div class="cal-title" id="cal-title"></div>
+        <button class="cal-arrow" id="cal-next" type="button" aria-label="Mes siguiente">›</button>
+      </div>
+      <div class="cal-streak" id="cal-streak"></div>
+      <div class="cal-grid" id="cal-grid"></div>
+      <div class="cal-hint">Tocá un día para abrir esa página. Los días con <span class="dot-inline"></span> o con un emoji tienen algo escrito.</div>
+    </div>
+    <h3 class="list-title">Lo último que escribiste</h3>
+    <ul id="index-list"></ul>
+    <button class="btn close" id="btn-close" type="button">Cerrar</button>
+  </div>
+</div>
+
+<div class="index" id="search" hidden>
+  <div class="index-card panel-card" role="dialog" aria-label="Buscar">
+    <h2>Buscar</h2>
+    <input class="search-input" id="search-input" type="search" placeholder="Escribí una palabra…" autocomplete="off" aria-label="Palabra a buscar">
+    <ul class="results" id="search-results"></ul>
+    <button class="btn close" id="search-close" type="button">Cerrar</button>
+  </div>
+</div>
+
+<div class="index" id="more" hidden>
+  <div class="index-card panel-card" role="dialog" aria-label="Más opciones">
+    <div id="more-main">
+      <h2>Más</h2>
+      <div class="menu-list">
+        <button class="menu-item" id="m-pdf" type="button"><div><b>Descargar todo en PDF</b><span>Una copia de todas tus páginas, por las dudas.</span></div><i>PDF</i></button>
+        <button class="menu-item" id="m-backup" type="button"><div><b>Guardar copia de seguridad</b><span id="m-backup-sub">Un archivo con todo, para no perder nada si cambiás de celular.</span></div><i>Guardar</i></button>
+        <button class="menu-item" id="m-restore" type="button"><div><b>Restaurar copia</b><span>Recuperá tus páginas desde una copia guardada.</span></div><i>Abrir</i></button>
+        <input type="file" id="restore-file" accept=".json,application/json" hidden>
+        <button class="menu-item" id="m-lock" type="button"><div><b>Candado con PIN</b><span id="m-lock-sub">Pedir un código de 4 números al abrir.</span></div><i id="m-lock-state">Apagado</i></button>
+        <button class="menu-item" id="m-remind" type="button"><div><b>Recordatorio diario</b><span>Que algo te avise a la mañana.</span></div><i>›</i></button>
+        <button class="menu-item" id="m-sound" type="button"><div><b>Sonido al pasar la hoja</b><span>Un leve ruido de papel.</span></div><i id="m-sound-state">Prendido</i></button>
+        <button class="menu-item" id="m-install" type="button"><div><b>Instalar en el celular</b><span>Tenerlo con su ícono, como una app.</span></div><i>›</i></button>
+        <button class="menu-item" id="m-about" type="button"><div><b>Tu privacidad</b><span>Dónde se guarda lo que escribís.</span></div><i>›</i></button>
+      </div>
+      <p class="note" id="m-note" style="margin-top:10px"></p>
+    </div>
+    <div id="more-install" class="sub" hidden>
+      <button class="back-link" type="button" data-back>‹ Volver</button>
+      <h2>Instalar micuaderno</h2>
+      <button class="primary" id="install-now" type="button" hidden>Instalar ahora</button>
+      <p><b>En iPhone (Safari):</b></p>
+      <ol><li>Tocá el botón Compartir (el cuadrado con la flecha para arriba).</li><li>Elegí "Agregar a inicio".</li><li>Tocá "Agregar". Te queda el ícono de micuaderno en la pantalla.</li></ol>
+      <p><b>En Android (Chrome):</b></p>
+      <ol><li>Tocá los tres puntitos de arriba a la derecha.</li><li>Elegí "Instalar app" o "Agregar a la pantalla principal".</li></ol>
+      <p class="note">Una vez instalada, se abre sola en la hoja del día y funciona aunque no tengas internet.</p>
+    </div>
+    <div id="more-about" class="sub" hidden>
+      <button class="back-link" type="button" data-back>‹ Volver</button>
+      <h2>Tu privacidad</h2>
+      <p>Todo lo que escribís se guarda <b>solo en este celular</b>, dentro del navegador. No se manda a ningún servidor y nadie más lo puede leer: ni otras personas que usen micuaderno, ni nosotros.</p>
+      <p>Por eso, cada celular tiene su propio cuaderno. Si cambiás de celular o borrás los datos del navegador, tus páginas no viajan solas: guardá una <b>copia de seguridad</b> cada tanto y la restaurás en el celular nuevo.</p>
+      <p class="note">Para que nadie que agarre tu celular lo lea, prendé el candado con PIN.</p>
+    </div>
+    <div id="more-lock" class="sub" hidden>
+      <button class="back-link" type="button" data-back>‹ Volver</button>
+      <h2>Candado con PIN</h2>
+      <p>Tenés un PIN puesto. Cada vez que abras micuaderno (o vuelvas después de un rato) te lo va a pedir.</p>
+      <div class="row"><button class="primary" id="lock-change" type="button">Cambiar PIN</button><button class="primary secondary" id="lock-off" type="button">Quitar el candado</button></div>
+      <p class="note">La huella no se puede usar desde una página web como esta, por eso es con PIN.</p>
+    </div>
+    <div id="more-remind" class="sub" hidden>
+      <button class="back-link" type="button" data-back>‹ Volver</button>
+      <h2>Recordatorio diario</h2>
+      <p>Para que el celular te avise todos los días, sumá micuaderno a tu calendario. El aviso te llega aunque no tengas la app abierta.</p>
+      <div class="row"><label for="remind-time">¿A qué hora?</label><input id="remind-time" type="time" value="08:00"></div>
+      <a class="primary" id="remind-gcal" href="#" target="_blank" rel="noopener">Agregar a Google Calendar</a>
+      <button class="primary secondary" id="remind-ics" type="button">Agregar al calendario del iPhone</button>
+      <p class="note">Se crea el evento "Escribir en micuaderno" todos los días a esa hora, con aviso y el link para abrir tu hoja. Tocá Guardar o Agregar y listo.</p>
+      <p><b>Si preferís una alarma del celular:</b></p>
+      <ol>
+        <li>Abrí la app Reloj y creá una alarma a la hora que quieras.</li>
+        <li>Ponele de nombre "Escribir en micuaderno" y que se repita todos los días.</li>
+      </ol>
+    </div>
+  </div>
+</div>
+
+<div class="index welcome" id="welcome" hidden>
+  <div class="index-card welcome-card" role="dialog" aria-label="Bienvenida">
+    <h2>Hola, este es tu cuaderno</h2>
+    <ul class="welcome-list">
+      <li><b>Una hoja por día.</b> Cada mañana te espera una hoja nueva. Escribí lo que se te venga a la cabeza: se guarda sola.</li>
+      <li><b>Volvé cuando quieras.</b> Con el Calendario o la lupa encontrás lo que escribiste cualquier día.</li>
+      <li><b>Es solo tuyo.</b> Todo queda guardado en este celular. Nadie más lo puede ver.</li>
+    </ul>
+    <p class="note">Tip: instalalo en tu pantalla de inicio desde el menú ⋯ › Instalar en el celular.</p>
+    <button class="primary" id="welcome-go" type="button">Empezar a escribir</button>
+  </div>
+</div>
+
+<div class="lock" id="lock" hidden>
+  <div class="brand">micuaderno</div>
+  <div class="lock-msg" id="lock-msg">Poné tu PIN</div>
+  <div class="dots" id="dots"><span></span><span></span><span></span><span></span></div>
+  <div class="keypad" id="keypad"></div>
+  <button class="lock-cancel" id="lock-cancel" type="button" hidden>Cancelar</button>
+  <button class="lock-cancel" id="lock-forgot" type="button">Olvidé mi PIN</button>
+  <div class="forgot" id="forgot" hidden>
+    <p>El PIN no se puede recuperar: es lo que protege tu cuaderno. Si lo olvidaste, podés borrar este cuaderno y empezar de nuevo (si tenés una copia de seguridad, después la restaurás).</p>
+    <div class="row"><button class="primary danger" id="forgot-wipe" type="button">Borrar el cuaderno</button><button class="primary secondary-dark" id="forgot-back" type="button">Volver</button></div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
