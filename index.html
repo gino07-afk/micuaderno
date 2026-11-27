@@ -293,7 +293,12 @@ textarea[readonly] { cursor: default; }
 .kb-key.fn { background: #cfc6b4; font: 700 14px var(--sans); color: #2c241e; }
 .kb-key.wide { flex-grow: 1.5; }
 .kb-key.space { flex-grow: 5; font: 600 13px var(--sans); color: var(--ink-soft); letter-spacing: .06em; }
-.kb-key.on { background: var(--ink); color: var(--paper); }
+.kb-key { display: flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+.kb-layer { display: grid; gap: 9px; }
+.kb.shift .kb-key.ch { text-transform: uppercase; }
+.kb.shift .shift-key, .kb.acc .acc-key { background: var(--ink); color: var(--paper); }
+.kb.caps .shift-key { box-shadow: inset 0 -4px 0 #c9a46a, 0 2px 0 #b9b2a4; }
+.kb-key.space.cursor { background: #e6dfd0; color: transparent; }
 .kb-key.down { transform: translateY(2px); box-shadow: 0 0 0 #b9b2a4, 0 1px 2px rgba(0,0,0,.25); background: #efe9dc; }
 .kb-key.fn.down { background: #bdb3a0; }
 .kb-key .pop { position: absolute; left: 50%; bottom: 100%; transform: translate(-50%, -6px); min-width: 44px; height: 52px; border-radius: 10px;

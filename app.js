@@ -29,7 +29,11 @@
   let saveTimer = null, saving = false, pendingSave = null;
 
   function lsRead() { try { return JSON.parse(localStorage.getItem(LS_KEY) || "{}") || {}; } catch (e) { return {}; } }
-  function lsWrite() { try { localStorage.setItem(LS_KEY, JSON.stringify(pages)); } catch (e) {} }
+  let lsT = null;
+  function lsWrite() { clearTimeout(lsT); lsT = null; try { localStorage.setItem(LS_KEY, JSON.stringify(pages)); } catch (e) {} }
+  function lsWriteSoon() { if (!lsT) lsT = setTimeout(lsWrite, 350); }
+  window.addEventListener("pagehide", lsWrite);
+  document.addEventListener("visibilitychange", () => { if (document.hidden && lsT) lsWrite(); });
 
   function setStatus(msg, warn) { statusEl.textContent = msg; statusEl.classList.toggle("warn", !!warn); }
 
@@ -112,7 +116,7 @@
                  title: titleEl.dataset.key === k ? titleEl.value : (prev.title || ""),
                  mood: prev.mood || "",
                  updatedAt: Date.now() };
-    lsWrite();
+    lsWriteSoon();
     setStatus("Escribiendo…");
     renderStreak();
     clearTimeout(saveTimer);
@@ -123,7 +127,12 @@
   const mirror = $("mirror");
   const escHtml = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   function paintMirror() {
-    mirror.innerHTML = escHtml(text.value).replace(/(^|\n)•/g, '$1<span class="bul">•</span>') + "\n\u200b";
+    const v = text.value, c = text.selectionEnd || 0;
+    const b = v.slice(0, c), a = v.slice(c);
+    const bul = s => s.replace(/(^|\n)•/g, '$1<span class="bul">•</span>');
+    let ah = escHtml(a).replace(/\n•/g, '\n<span class="bul">•</span>');
+    if ((b === "" || b.endsWith("\n")) && ah.startsWith("•")) ah = '<span class="bul">•</span>' + ah.slice(1);
+    mirror.innerHTML = bul(escHtml(b)) + '<span class="cm"></span>' + ah + "\n\u200b";
     mirror.scrollTop = text.scrollTop;
   }
   function setVal(v, caret) { text.value = v; text.setSelectionRange(caret, caret); }
@@ -393,103 +402,233 @@
   const KB_KEY = "micuaderno.keyboard";
   let kbOn = true; try { kbOn = localStorage.getItem(KB_KEY) !== "off"; } catch (e) {}
   const kb = $("kb"), kbRows = $("kb-rows");
-  let kbTarget = null, kbLayer = "abc", kbShift = false, kbAccent = "";
+  let kbTarget = null, kbLayer = "abc", kbShift = false, kbCaps = false, kbAccent = false, kbHiddenAt = 0;
   const LAYERS = {
     abc: [["q","w","e","r","t","y","u","i","o","p"], ["a","s","d","f","g","h","j","k","l","ñ"], ["⇧","z","x","c","v","b","n","m","⌫"], ["123",",","´","espacio",".","↵"]],
     num: [["1","2","3","4","5","6","7","8","9","0"], ["-","/",":",";","(",")","$","@","\"","'"], ["¿","?","¡","!","%","ü","+","⌫"], ["abc",",","´","espacio",".","↵"]]
   };
   const ACC = { a: "á", e: "é", i: "í", o: "ó", u: "ú", A: "Á", E: "É", I: "Í", O: "Ó", U: "Ú" };
+  const layerEls = {};
+  // Se arma una sola vez: al tipear solo cambian clases, nunca se rehace el teclado.
+  Object.keys(LAYERS).forEach(name => {
+    const L = document.createElement("div"); L.className = "kb-layer"; L.dataset.layer = name; L.hidden = name !== "abc";
+    LAYERS[name].forEach(row => {
+      const r = document.createElement("div"); r.className = "kb-row";
+      row.forEach(k => {
+        const b = document.createElement("div"); b.className = "kb-key"; b.dataset.k = k; b.setAttribute("role", "button");
+        if (k === "⇧") { b.classList.add("fn", "wide", "shift-key"); b.setAttribute("aria-label", "Mayúscula"); }
+        else if (k === "⌫") { b.classList.add("fn", "wide"); b.setAttribute("aria-label", "Borrar"); }
+        else if (k === "123" || k === "abc") b.classList.add("fn", "wide");
+        else if (k === "↵") { b.classList.add("fn", "wide"); b.setAttribute("aria-label", "Nueva línea"); }
+        else if (k === "espacio") b.classList.add("space");
+        else if (k === "´") b.classList.add("acc-key");
+        else if (/^[a-zñ]$/.test(k)) b.classList.add("ch");
+        b.textContent = k;
+        r.appendChild(b);
+      });
+      L.appendChild(r);
+    });
+    kbRows.appendChild(L); layerEls[name] = L;
+  });
   function applyKbMode() {
     [text, titleEl].forEach(el => { if (kbOn) el.setAttribute("inputmode", "none"); else el.removeAttribute("inputmode"); });
+  }
+  function syncKb() {
+    kb.classList.toggle("shift", kbShift || kbCaps); kb.classList.toggle("caps", kbCaps); kb.classList.toggle("acc", kbAccent);
+    Object.keys(layerEls).forEach(n => { layerEls[n].hidden = n !== kbLayer; });
   }
   function atSentenceStart() {
     if (!kbTarget) return false;
     const before = kbTarget.value.slice(0, kbTarget.selectionStart).replace(/(^|\n)• ?$/, "$1");
-    return before.trim() === "" || /[.!?¡¿\n]\s*$/.test(before);
+    return before.trim() === "" || /[.!?¡¿\n]\s+$/.test(before) || /\n$/.test(before);
   }
-  function buildKb() {
-    kbRows.textContent = "";
-    const up = kbShift && kbLayer === "abc";
-    LAYERS[kbLayer].forEach((row, ri) => {
-      const r = document.createElement("div"); r.className = "kb-row" + (kbLayer === "abc" && ri === 1 ? "" : "");
-      row.forEach(k => {
-        const b = document.createElement("button"); b.type = "button"; b.className = "kb-key"; b.dataset.k = k;
-        if (k === "⇧") { b.classList.add("fn", "wide"); if (kbShift) b.classList.add("on"); b.setAttribute("aria-label", "Mayúscula"); }
-        else if (k === "⌫") { b.classList.add("fn", "wide"); b.setAttribute("aria-label", "Borrar"); }
-        else if (k === "123" || k === "abc") { b.classList.add("fn", "wide"); }
-        else if (k === "↵") { b.classList.add("fn", "wide"); b.setAttribute("aria-label", "Nueva línea"); }
-        else if (k === "espacio") { b.classList.add("space"); }
-        else if (k === "´" && kbAccent) b.classList.add("on");
-        b.textContent = k === "espacio" ? "espacio" : (up && k.length === 1 ? k.toUpperCase() : k);
-        r.appendChild(b);
-      });
-      kbRows.appendChild(r);
-    });
-  }
+  function autoShift() { if (kbCaps) return; const s = kbLayer === "abc" && atSentenceStart(); if (s !== kbShift) { kbShift = s; syncKb(); } }
+  function fire(el, type, data) { el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: type, data: data == null ? null : data })); }
   function insert(str) {
     const el = kbTarget; if (!el) return;
     if (el === titleEl) str = str.replace(/\n/g, " ");
     const max = el.maxLength > 0 ? el.maxLength : Infinity;
     if (el.value.length - (el.selectionEnd - el.selectionStart) + str.length > max) return;
     el.setRangeText(str, el.selectionStart, el.selectionEnd, "end");
-    el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: str === "\n" ? "insertLineBreak" : "insertText", data: str === "\n" ? null : str }));
+    fire(el, str === "\n" ? "insertLineBreak" : "insertText", str === "\n" ? null : str);
     keepCaretVisible(el);
   }
-  function backspace() {
-    const el = kbTarget; if (!el) return;
+  function backspace(word) {
+    const el = kbTarget; if (!el) return false;
     let s = el.selectionStart, e = el.selectionEnd;
-    if (s === e) { if (s === 0) return; const prev = el.value.slice(0, s); const ch = Array.from(prev).pop(); s -= ch.length; }
+    if (s === e) {
+      if (s === 0) return false;
+      const prev = el.value.slice(0, s);
+      if (word) { const m = prev.match(/(\s*\S+\s*|\s+)$/); s -= m ? m[0].length : 1; }
+      else s -= Array.from(prev).pop().length;
+    }
     el.setRangeText("", s, e, "end");
-    el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
+    fire(el, "deleteContentBackward");
     keepCaretVisible(el);
+    return true;
   }
   function keepCaretVisible(el) {
     if (el !== text) return;
-    if (el.selectionEnd >= el.value.length - 1) el.scrollTop = el.scrollHeight;
+    const m = mirror.querySelector(".cm"); if (!m) return;
+    const top = m.offsetTop, line = parseFloat(getComputedStyle(text).lineHeight) || 36;
+    if (top + line * 1.5 > text.scrollTop + text.clientHeight) text.scrollTop = top + line * 1.5 - text.clientHeight;
+    else if (top < text.scrollTop) text.scrollTop = top;
+    mirror.scrollTop = text.scrollTop;
   }
+  let lastSpaceAt = 0, lastShiftAt = 0;
   function kbPress(k) {
-    if (k === "⇧") { kbShift = !kbShift; buildKb(); return; }
-    if (k === "123") { kbLayer = "num"; buildKb(); return; }
-    if (k === "abc") { kbLayer = "abc"; buildKb(); return; }
-    if (k === "⌫") { kbAccent = ""; backspace(); autoShift(); return; }
-    if (k === "´") { if (kbAccent) { kbAccent = ""; insert("´"); } else kbAccent = "´"; buildKb(); return; }
+    if (k === "⇧") {
+      const now = Date.now();
+      if (kbCaps) { kbCaps = false; kbShift = false; }
+      else if (kbShift && now - lastShiftAt < 350) kbCaps = true;
+      else kbShift = !kbShift;
+      lastShiftAt = now; syncKb(); return;
+    }
+    if (k === "123") { kbLayer = "num"; syncKb(); return; }
+    if (k === "abc") { kbLayer = "abc"; syncKb(); autoShift(); return; }
+    if (k === "⌫") { kbAccent = false; syncKb(); backspace(); autoShift(); return; }
+    if (k === "´") { if (kbAccent) { kbAccent = false; insert("´"); } else kbAccent = true; syncKb(); return; }
     let ch = k === "espacio" ? " " : k === "↵" ? "\n" : k;
-    if (kbShift && kbLayer === "abc" && ch.length === 1) ch = ch.toUpperCase();
-    if (kbAccent) { ch = ACC[ch] || ("´" + ch); kbAccent = ""; }
+    if (ch === " ") {
+      const el = kbTarget, c = el.selectionStart, v = el.value, now = Date.now();
+      // doble espacio = punto, como en el teclado del celular
+      if (el.selectionEnd === c && now - lastSpaceAt < 700 && v[c - 1] === " " && /[\wáéíóúñü]/i.test(v[c - 2] || "")) {
+        el.setRangeText(". ", c - 1, c, "end"); fire(el, "insertText", ". "); keepCaretVisible(el);
+        lastSpaceAt = 0; kbAccent = false; if (kbLayer === "num") kbLayer = "abc"; syncKb(); autoShift(); return;
+      }
+      lastSpaceAt = now;
+    } else lastSpaceAt = 0;
+    if ((kbShift || kbCaps) && kbLayer === "abc" && ch.length === 1) ch = ch.toUpperCase();
+    if (kbAccent) { ch = ACC[ch] || ("´" + ch); kbAccent = false; }
     if (ch === "\n" && kbTarget === titleEl) { text.focus(); return; }
     insert(ch);
     if (kbLayer === "num" && (ch === " " || ch === "\n")) kbLayer = "abc";
-    kbShift = false; autoShift(); buildKb();
+    if (!kbCaps) kbShift = false;
+    syncKb(); autoShift();
   }
-  function autoShift() { const was = kbShift; kbShift = kbLayer === "abc" && atSentenceStart(); if (was !== kbShift) buildKb(); }
-  let repeatT = null, popEl = null;
-  kbRows.addEventListener("pointerdown", e => {
-    const b = e.target.closest(".kb-key"); if (!b) return;
-    e.preventDefault();
-    b.classList.add("down");
+
+  // ---- toques: touchstart con preventDefault = respuesta inmediata, sin perder el foco ni "clicks fantasma" ----
+  let keyRects = [];
+  function measureKeys() {
+    keyRects = Array.from(layerEls[kbLayer].querySelectorAll(".kb-key")).map(b => ({ b, r: b.getBoundingClientRect() }));
+  }
+  function keyAt(x, y) {
+    const hit = document.elementFromPoint(x, y);
+    const k = hit && hit.closest && hit.closest(".kb-key");
+    if (k && !k.closest(".kb-layer").hidden) return k;
+    // tocó el espacio entre teclas: la más cercana
+    measureKeys();
+    let best = null, bd = Infinity;
+    keyRects.forEach(({ b, r }) => {
+      const dx = Math.max(r.left - x, 0, x - r.right), dy = Math.max(r.top - y, 0, y - r.bottom), d = dx * dx + dy * dy;
+      if (d < bd) { bd = d; best = b; }
+    });
+    return bd < 30 * 30 ? best : null;
+  }
+  const active = new Map(); // id de dedo -> estado
+  function popFor(b) {
     const k = b.dataset.k;
-    if (k.length === 1 && !"⇧⌫´↵".includes(k)) { popEl = document.createElement("span"); popEl.className = "pop"; popEl.textContent = b.textContent; b.appendChild(popEl); }
-    try { navigator.vibrate && navigator.vibrate(6); } catch (er) {}
+    if (!(k.length === 1 && !"⇧⌫´↵".includes(k))) return null;
+    const p = document.createElement("span"); p.className = "pop";
+    p.textContent = (kb.classList.contains("shift") && b.classList.contains("ch")) ? k.toUpperCase() : k;
+    b.appendChild(p); return p;
+  }
+  function startKey(id, x, y) {
+    const b = keyAt(x, y); if (!b) return;
+    const k = b.dataset.k;
+    b.classList.add("down");
+    const st = { b, k, x, y, pop: popFor(b), t: null, moved: false, n: 0 };
+    active.set(id, st);
+    try { navigator.vibrate && navigator.vibrate(5); } catch (er) {}
     kbPress(k);
-    if (k === "⌫") { repeatT = setTimeout(function rep() { backspace(); repeatT = setTimeout(rep, 60); }, 420); }
+    if (k === "⌫") {
+      st.t = setTimeout(function rep() {
+        st.n++;
+        const ok = backspace(st.n > 14);
+        if (!ok) return;
+        st.t = setTimeout(rep, st.n > 14 ? 150 : 65);
+      }, 400);
+    }
+  }
+  function moveKey(id, x) {
+    const st = active.get(id); if (!st || st.k !== "espacio" || !kbTarget) return;
+    // deslizar sobre la barra espaciadora mueve el cursor
+    if (!st.moved && Math.abs(x - st.x) > 12) {
+      st.moved = true; st.b.classList.add("cursor");
+      const el = kbTarget, c = el.selectionStart;
+      if (el.value[c - 1] === " ") { el.setRangeText("", c - 1, c, "end"); fire(el, "deleteContentBackward"); }
+      lastSpaceAt = 0; st.x = x;
+    }
+    if (st.moved) {
+      const steps = Math.trunc((x - st.x) / 11);
+      if (steps) {
+        const el = kbTarget, c = Math.max(0, Math.min(el.value.length, el.selectionStart + steps));
+        el.setSelectionRange(c, c); st.x += steps * 11;
+        paintMirror(); keepCaretVisible(el);
+      }
+    }
+  }
+  function endKey(id) {
+    const st = active.get(id); if (!st) return;
+    clearTimeout(st.t); st.b.classList.remove("down", "cursor"); if (st.pop) st.pop.remove();
+    active.delete(id);
+    if (st.moved) autoShift();
+  }
+  kb.addEventListener("touchstart", e => {
+    if (e.target.closest("#kb-done")) return;
+    e.preventDefault();
+    for (const t of e.changedTouches) startKey(t.identifier, t.clientX, t.clientY);
+  }, { passive: false });
+  kb.addEventListener("touchmove", e => { e.preventDefault(); for (const t of e.changedTouches) moveKey(t.identifier, t.clientX); }, { passive: false });
+  kb.addEventListener("touchend", e => { e.preventDefault(); for (const t of e.changedTouches) endKey(t.identifier); }, { passive: false });
+  kb.addEventListener("touchcancel", e => { for (const t of e.changedTouches) endKey(t.identifier); });
+  // mouse (computadora)
+  let mouseDown = false;
+  kb.addEventListener("mousedown", e => {
+    e.preventDefault();
+    if (e.target.closest("#kb-done")) return;
+    mouseDown = true; startKey("m", e.clientX, e.clientY);
   });
-  const release = () => { clearTimeout(repeatT); repeatT = null; kbRows.querySelectorAll(".down").forEach(x => x.classList.remove("down")); if (popEl) { popEl.remove(); popEl = null; } };
-  kbRows.addEventListener("pointerup", release); kbRows.addEventListener("pointercancel", release); kbRows.addEventListener("pointerleave", release);
-  kb.addEventListener("mousedown", e => e.preventDefault());
-  $("kb-done").addEventListener("pointerdown", e => { e.preventDefault(); hideKb(); if (kbTarget) kbTarget.blur(); });
+  window.addEventListener("mousemove", e => { if (mouseDown) moveKey("m", e.clientX); });
+  window.addEventListener("mouseup", () => { if (mouseDown) { mouseDown = false; endKey("m"); } });
+
+  // "Listo": cierra el teclado y no deja que se vuelva a abrir solo
+  function closeKb(e) {
+    if (e) e.preventDefault();
+    hideKb(); kbHiddenAt = Date.now();
+    const el = document.activeElement; if (el === text || el === titleEl) el.blur();
+  }
+  const done = $("kb-done");
+  done.addEventListener("touchend", closeKb, { passive: false });
+  done.addEventListener("touchstart", e => e.preventDefault(), { passive: false });
+  done.addEventListener("click", closeKb);
+
   function showKb(el) {
     if (!kbOn) return;
-    kbTarget = el; kbLayer = "abc"; kbAccent = ""; kbShift = atSentenceStart(); buildKb();
-    kb.hidden = false; document.body.classList.add("kb-open");
-    setTimeout(() => { fitTitle(); keepCaretVisible(el); }, 30);
+    kbTarget = el;
+    const wasHidden = kb.hidden;
+    if (wasHidden) { kbLayer = "abc"; kbAccent = false; kbCaps = false; }
+    kbShift = false; syncKb(); autoShift();
+    if (wasHidden) {
+      kb.hidden = false; document.body.classList.add("kb-open");
+      requestAnimationFrame(() => { fitTitle(); paintMirror(); keepCaretVisible(el); });
+    }
   }
-  function hideKb() { kb.hidden = true; document.body.classList.remove("kb-open"); }
+  function hideKb() {
+    active.forEach((st, id) => endKey(id));
+    kb.hidden = true; document.body.classList.remove("kb-open");
+  }
   [text, titleEl].forEach(el => {
-    el.addEventListener("focus", () => showKb(el));
-    el.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== text && document.activeElement !== titleEl) hideKb(); }, 60));
-    el.addEventListener("click", () => { if (kbOn && kb.hidden) showKb(el); else if (kbOn) { kbTarget = el; autoShift(); } });
+    el.addEventListener("focus", () => { if (!kbOn) return; if (Date.now() - kbHiddenAt < 500) { el.blur(); return; } showKb(el); });
+    el.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== text && document.activeElement !== titleEl) hideKb(); }, 80));
+    el.addEventListener("click", () => { if (!kbOn || Date.now() - kbHiddenAt < 500) return; if (kb.hidden) showKb(el); else { kbTarget = el; autoShift(); } });
   });
-  // teclado físico (computadora): sigue funcionando normal
+  // al mover el cursor tocando el texto, se actualiza la mayúscula automática
+  document.addEventListener("selectionchange", () => {
+    if (kb.hidden || active.size) return;
+    const a = document.activeElement;
+    if (a === text || a === titleEl) { kbTarget = a; autoShift(); if (a === text) paintMirror(); }
+  });
   applyKbMode();
 
   // ---- menú Más ----
