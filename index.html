@@ -50,7 +50,7 @@ img { max-width: 100%; }
   --line: 36px;
   color-scheme: light;
 }
-html, body { height: 100%; touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html, body { height: 100%; touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 input, textarea, select { font-size: max(16px, 1em); }
 [hidden] { display: none !important; }
 body {
@@ -129,7 +129,10 @@ body {
 }
 .date:active { background: #bdbdba; }
 .dayname { padding: 0 var(--side); margin-top: -6px; font: 600 11px var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-soft); }
-.body { flex: 1; min-height: 0; position: relative; padding: 6px var(--side) 0; }
+.body { flex: 1; min-height: 0; position: relative; padding: 6px var(--side) 0; overflow-y: auto; overflow-x: hidden;
+  -webkit-overflow-scrolling: touch; overscroll-behavior: contain; scrollbar-width: none; }
+.body::-webkit-scrollbar { display: none; }
+.writer { position: relative; min-height: 100%; }
 textarea {
   display: block; width: 100%; height: 100%; box-sizing: border-box; resize: none;
   border: 0; outline: 0; margin: 0;
@@ -145,12 +148,12 @@ textarea {
 }
 textarea::placeholder { color: rgba(120,120,120,.45); text-shadow: none; }
 /* Viñetas marrones: el texto se dibuja en un "espejo" detrás del textarea, que queda con letra transparente */
-#text { position: relative; z-index: 1; background-color: transparent; color: transparent; -webkit-text-fill-color: transparent; text-shadow: none; filter: none; scrollbar-width: none; overflow-wrap: break-word; }
+#text { position: relative; z-index: 1; height: auto; min-height: 100%; overflow: hidden; background-color: transparent; color: transparent; -webkit-text-fill-color: transparent; text-shadow: none; filter: none; scrollbar-width: none; overflow-wrap: break-word; }
 #text::-webkit-scrollbar { display: none; }
 #text::placeholder { color: rgba(120,120,120,.45); -webkit-text-fill-color: rgba(120,120,120,.45); }
 #text::selection { -webkit-text-fill-color: transparent; background: rgba(120,90,50,.22); }
 .mirror {
-  position: absolute; inset: 6px var(--side) 0; z-index: 0; overflow: hidden; pointer-events: none;
+  position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none;
   padding: 0 4px calc(var(--line) * 2); box-sizing: border-box;
   font-family: var(--hand); font-weight: 300; font-size: 23px; line-height: var(--line); color: var(--ink);
   text-shadow: var(--bleed); filter: url(#ink);
@@ -475,9 +478,11 @@ body.kb-open .toast { display: none; }
       </div>
       <button class="memory" id="memory" type="button" hidden></button>
       <div class="mood-pop" id="mood-pop" hidden role="group" aria-label="Elegí cómo estuvo el día"></div>
-      <div class="body">
+      <div class="body" id="body">
+       <div class="writer">
         <div class="mirror" id="mirror" aria-hidden="true"></div>
         <textarea id="text" spellcheck="true" autocapitalize="sentences" placeholder="• Escribí lo que se te venga a la cabeza…"></textarea>
+       </div>
       </div>
       <a class="link-chip" id="link-chip" hidden target="_blank" rel="noopener noreferrer">Abrir link <span id="link-host"></span> ↗</a>
       <div class="photos" id="photos" hidden></div>

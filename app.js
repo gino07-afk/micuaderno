@@ -70,6 +70,7 @@
     if (document.activeElement !== text || text.dataset.key !== current) {
       text.value = (pages[current] && pages[current].text) || "";
       text.dataset.key = current;
+      bodyEl.scrollTop = 0;
     }
     paintMirror();
     text.placeholder = "• Escribí lo que se te venga a la cabeza…";
@@ -135,7 +136,7 @@
     let ah = lnk(escHtml(a)).replace(/\n•/g, '\n<span class="bul">•</span>');
     if ((b === "" || b.endsWith("\n")) && ah.startsWith("•")) ah = '<span class="bul">•</span>' + ah.slice(1);
     mirror.innerHTML = bul(escHtml(b)) + '<span class="cm"></span>' + ah + "\n\u200b";
-    mirror.scrollTop = text.scrollTop;
+    fitText();
   }
   function setVal(v, caret) { text.value = v; text.setSelectionRange(caret, caret); }
   function bullets(e) {
@@ -158,7 +159,17 @@
     }
   }
   text.addEventListener("input", e => { bullets(e); paintMirror(); onEdit(text.dataset.key); });
-  text.addEventListener("scroll", () => { mirror.scrollTop = text.scrollTop; });
+  // La hoja entera (renglones + texto) se desliza junta dentro de .body; el textarea crece con lo escrito.
+  const bodyEl = $("body");
+  function fitText() {
+    const st = bodyEl.scrollTop;
+    text.style.height = "0px";
+    const h = Math.max(text.scrollHeight, bodyEl.clientHeight - 6);
+    text.style.height = h + "px";
+    if (bodyEl.scrollTop !== st) bodyEl.scrollTop = st;
+  }
+  text.addEventListener("scroll", () => { if (text.scrollTop) text.scrollTop = 0; });
+  text.addEventListener("input", () => requestAnimationFrame(() => keepCaretVisible(text)));
   // ---- links: si el cursor cae sobre un link, aparece "Abrir link" ----
   const linkChip = $("link-chip"); let linkT = null;
   function checkLink() {
@@ -264,11 +275,10 @@
         else { drag.mode = "turn"; text.blur(); titleEl.blur(); $("mood-pop").hidden = true; under.hidden = false; sheet.style.transition = "none"; }
       } else { drag = null; return; }
     }
-    e.preventDefault();
     const now = Date.now(); drag.v = (t.clientX - drag.lastX) / Math.max(1, now - drag.lastT); drag.lastX = t.clientX; drag.lastT = now;
     if (drag.mode === "edge") { sheet.style.transition = "none"; sheet.style.transform = "translateX(" + dx * .12 + "px)"; return; }
     setDrag(dx);
-  }, { passive: false });
+  }, { passive: true }); // touch-action: pan-y ya evita el desplazamiento horizontal; pasivo = scroll vertical fluido
   const finish = () => {
     if (!drag) return;
     if (drag.mode === "edge") { drag = null; sheet.style.transition = "transform .25s"; sheet.style.transform = ""; setTimeout(() => { sheet.style.transition = ""; }, 260); return; }
@@ -489,9 +499,9 @@
     if (el !== text) return;
     const m = mirror.querySelector(".cm"); if (!m) return;
     const top = m.offsetTop, line = parseFloat(getComputedStyle(text).lineHeight) || 36;
-    if (top + line * 1.5 > text.scrollTop + text.clientHeight) text.scrollTop = top + line * 1.5 - text.clientHeight;
-    else if (top < text.scrollTop) text.scrollTop = top;
-    mirror.scrollTop = text.scrollTop;
+    const view = bodyEl.clientHeight, cur = bodyEl.scrollTop;
+    if (top + line * 1.4 > cur + view) bodyEl.scrollTop = top + line * 1.4 - view;
+    else if (top < cur) bodyEl.scrollTop = Math.max(0, top - 6);
   }
   let lastSpaceAt = 0, lastShiftAt = 0;
   function kbPress(k) {
@@ -663,7 +673,6 @@
   $("m-kb").onclick = () => { kbOn = !kbOn; try { localStorage.setItem(KB_KEY, kbOn ? "on" : "off"); } catch (e) {} applyKbMode(); hideKb(); renderMore(); };
   // sin zoom con pellizco (iPhone ignora user-scalable)
   ["gesturestart", "gesturechange"].forEach(ev => document.addEventListener(ev, e => e.preventDefault(), { passive: false }));
-  document.addEventListener("touchmove", e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
   $("m-sound").onclick = () => { soundOn = !soundOn; try { localStorage.setItem(SOUND_KEY, soundOn ? "on" : "off"); } catch (e) {} renderMore(); if (soundOn) paperSound(); };
   $("m-install").onclick = () => { $("install-now").hidden = !deferredInstall; showMore("install"); };
   $("m-about").onclick = () => showMore("about");

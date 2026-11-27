@@ -1,5 +1,5 @@
 // micuaderno: funciona sin internet.
-const CACHE = "micuaderno-v10";
+const CACHE = "micuaderno-v11";
 const ASSETS = [
   "./", "./index.html", "./app.js", "./manifest.webmanifest",
   "./fonts/caveat-latin-600-normal.woff2", "./fonts/kalam-latin-300-normal.woff2", "./fonts/kalam-latin-400-normal.woff2",
